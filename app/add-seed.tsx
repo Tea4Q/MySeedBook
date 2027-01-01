@@ -43,6 +43,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import ImageHandler from '@/components/ImageHandler'; // Adjust path if needed
 import { SupplierInput } from '@/components/SupplierInput';
 import { VoiceNotes } from '@/components/VoiceNotes';
+import { ExpandableSection } from '@/components/ui/ExpandableSection';
 import { usePremiumFeature } from '@/hooks/usePremiumFeature';
 import PremiumModal from '@/components/PremiumModal';
 import 'react-native-get-random-values'; // For uuidv4
@@ -1309,7 +1310,7 @@ export default function AddOrEditSeedScreen() {
           <View style={styles.inputGroup}>
             <Text style={[styles.label, { color: colors.text }]}>Description</Text>
             <TextInput
-              style={[styles.input, styles.textArea, { 
+              style={[styles.input, styles.textArea, styles.descriptionArea, {
                 backgroundColor: colors.inputBackground,
                 borderColor: colors.inputBorder,
                 color: colors.inputText 
@@ -1613,7 +1614,7 @@ export default function AddOrEditSeedScreen() {
 
             {/* Supplier Selection */}
             <View ref={supplierFieldRef} style={[styles.inputGroup, styles.supplierInput]}>
-              <Text style={[styles.label, { color: colors.text }]}>Supplier or provenance</Text>
+              <Text style={[styles.label, { color: colors.text }]}>Supplier or provenance *</Text>
               <Text style={[styles.helpText, { color: colors.textSecondary }]}>
                 💡 Pick a supplier or enter where this packet came from
               </Text>
@@ -1645,7 +1646,8 @@ export default function AddOrEditSeedScreen() {
           )}
 
           {/* Step 3: Growth Timeline + remaining detail sections */}
-          {(isEditing || wizardStep === 3) && (<>
+          {(isEditing || wizardStep === 3) && (
+          <ExpandableSection title="Growing details and notes (optional)" defaultExpanded={isEditing}>
           {/* Growth Timeline Section */}
           <View style={[styles.timingSection, { 
             backgroundColor: colors.surface,
@@ -1939,7 +1941,8 @@ export default function AddOrEditSeedScreen() {
               </>
             )}
           </View>
-          </>)}
+          </ExpandableSection>
+          )}
         </View>
 
         {/* Submit / Wizard Navigation */}
@@ -2237,6 +2240,9 @@ const styles = StyleSheet.create({
     paddingBottom: 12,
     paddingHorizontal: 16, // Keep horizontal padding consistent
     lineHeight: 22, // Better line spacing for readability
+  },
+  descriptionArea: {
+    height: 150,
   },
   typeContainer: {
     flexDirection: 'row',

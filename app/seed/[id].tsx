@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -8,10 +8,11 @@ import {
   TextInput,
   ActivityIndicator,
   Alert,
+  Platform,
 } from 'react-native';
-import { useLocalSearchParams, router } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, router } from 'expo-router';
 import { format, formatDistanceToNowStrict } from 'date-fns';
-import { ArrowLeft, CalendarDays, CheckCircle2, PencilLine, Sprout } from 'lucide-react-native';
+import { ArrowLeft, CalendarDays, CheckCircle2, PencilLine, Sprout, Trash2 } from 'lucide-react-native';
 import { useTheme } from '@/lib/theme';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
@@ -21,14 +22,23 @@ import {
   buildReminderPayload,
   recommendNextSeeds,
 } from '@/lib/services/plantingIntelligence';
+import { getSeedPacketInsight, getSeedQuantityLabel } from '@/lib/services/seedCabinetService';
 
 type PlantingOutcome = 'planted' | 'germinated' | 'sprouted' | 'transplanted' | 'failed' | 'harvested';
 
 const OUTCOMES: PlantingOutcome[] = ['planted', 'germinated', 'sprouted', 'transplanted', 'failed', 'harvested'];
 
+function showMessage(title: string, message: string) {
+  if (Platform.OS === 'web' && typeof window !== 'undefined') {
+    window.alert(`${title}\n\n${message}`);
+  } else {
+    Alert.alert(title, message);
+  }
+}
+
 export default function SeedDetailScreen() {
   const params = useLocalSearchParams<{ id?: string }>();
-  const { session, isGuest } = useAuth();
+  const { session, isGuest, refreshGuestUsage } = useAuth();
   const { colors } = useTheme();
   const seedId = typeof params.id === 'string' ? params.id : '';
 
@@ -36,6 +46,8 @@ export default function SeedDetailScreen() {
   const [history, setHistory] = useState<PlantingLog[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const deletingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [notes, setNotes] = useState('');
   const [result, setResult] = useState<PlantingOutcome>('planted');
@@ -63,6 +75,7 @@ export default function SeedDetailScreen() {
             .select('*')
             .eq('id', seedId)
             .eq('user_id', session.user.id)
+            .is('deleted_at', null)
             .maybeSingle(),
           supabase
             .from('planting_logs')
@@ -78,7 +91,18 @@ export default function SeedDetailScreen() {
           return;
         }
 
-        setSeed(seedResponse.data as Seed);
+        const loadedSeed = seedResponse.data as Seed;
+        if (loadedSeed.supplier_id) {
+          const supplierResponse = await supabase
+            .from('suppliers')
+            .select('*')
+            .eq('id', loadedSeed.supplier_id)
+            .is('deleted_at', null)
+            .maybeSingle();
+          if (supplierResponse.error) throw supplierResponse.error;
+          loadedSeed.suppliers = supplierResponse.data ?? undefined;
+        }
+        setSeed(loadedSeed);
         setHistory((historyResponse.data || []) as PlantingLog[]);
         return;
       }
@@ -90,6 +114,10 @@ export default function SeedDetailScreen() {
         return;
       }
 
+      if (guestSeed.supplier_id && !guestSeed.suppliers) {
+        const suppliers = await guestDataManager.getAllSuppliers();
+        guestSeed.suppliers = suppliers.find((supplier) => supplier.id === guestSeed.supplier_id);
+      }
       setSeed(guestSeed);
       setHistory([]);
     } catch (loadError: any) {
@@ -100,9 +128,78 @@ export default function SeedDetailScreen() {
     }
   }, [seedId, session?.user]);
 
-  useEffect(() => {
-    loadSeedData();
-  }, [loadSeedData]);
+  useFocusEffect(useCallback(() => {
+    void loadSeedData();
+  }, [loadSeedData]));
+
+  const handleEdit = () => {
+    if (!seed) return;
+    if (isGuest && seed.id.startsWith('sample-')) {
+      showMessage('Demo Seed', 'Sample seeds cannot be edited. Add your own seeds to edit them.');
+      return;
+    }
+
+    router.push({ pathname: '/add-seed', params: { id: seed.id, returnTo: '/(tabs)/' } });
+  };
+
+  const handleDelete = async () => {
+    if (!seed || deletingRef.current) return;
+    deletingRef.current = true;
+    setDeleting(true);
+    let deleted = false;
+    try {
+      if (isGuest) {
+        deleted = await guestDataManager.deleteDemoSeed(seed.id);
+        if (!deleted) throw new Error('Seed could not be found.');
+        await refreshGuestUsage();
+      } else {
+        if (!session?.user) throw new Error('Sign in to delete this seed.');
+        const { data: updatedSeed, error: updateError } = await supabase.from('seeds')
+          .update({ deleted_at: new Date().toISOString() })
+          .eq('id', seed.id)
+          .eq('user_id', session.user.id)
+          .is('deleted_at', null)
+          .select('id')
+          .maybeSingle();
+        if (updateError) throw updateError;
+        if (!updatedSeed) throw new Error('Seed could not be found.');
+        deleted = true;
+        showMessage('Success', 'Seed deleted successfully.');
+      }
+      router.back();
+    } catch (deleteError) {
+      console.error('Error deleting seed:', deleteError);
+      if (deleted) {
+        showMessage('Usage update failed', 'The seed was deleted, but the guest usage count could not be refreshed.');
+        router.back();
+      } else {
+        const message = deleteError && typeof deleteError === 'object' && 'message' in deleteError
+          && typeof deleteError.message === 'string' ? deleteError.message : 'Failed to delete seed. Please try again.';
+        showMessage('Error', message);
+      }
+    } finally {
+      deletingRef.current = false;
+      setDeleting(false);
+    }
+  };
+
+  const confirmDelete = () => {
+    if (!seed || deletingRef.current) return;
+    if (isGuest && seed.id.startsWith('sample-')) {
+      showMessage('Demo Seed', 'Sample seeds cannot be deleted. Only seeds you added can be removed.');
+      return;
+    }
+
+    const message = 'Are you sure you want to delete this seed? This action cannot be undone.';
+    if (Platform.OS === 'web') {
+      if (typeof window !== 'undefined' && window.confirm(message)) void handleDelete();
+      return;
+    }
+    Alert.alert('Delete Seed', message, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete', style: 'destructive', onPress: () => void handleDelete() },
+    ]);
+  };
 
   const handleSaveHistory = async () => {
     if (!seed || !session?.user) {
@@ -181,6 +278,50 @@ export default function SeedDetailScreen() {
         <Pressable onPress={openCalendarReminder} style={[styles.iconButton, { borderColor: colors.border }]}>
           <CalendarDays size={18} color={colors.primary} />
         </Pressable>
+      </View>
+
+      <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+        <Text style={[styles.cardTitle, { color: colors.text }]}>Seed details</Text>
+        {seed.description ? <Text style={[styles.bodyText, { color: colors.text }]}>{seed.description}</Text> : null}
+        <Text style={[styles.bodyText, { color: colors.textSecondary }]}>
+          Quantity: {getSeedQuantityLabel(seed.quantity, seed.quantity_unit)}
+        </Text>
+        <Text style={[styles.bodyText, { color: colors.textSecondary }]}>
+          Status: {getSeedPacketInsight(seed).label}
+        </Text>
+        {seed.source ? <Text style={[styles.bodyText, { color: colors.textSecondary }]}>Source: {seed.source}</Text> : null}
+        {seed.suppliers?.supplier_name ? (
+          <Text style={[styles.bodyText, { color: colors.textSecondary }]}>Supplier: {seed.suppliers.supplier_name}</Text>
+        ) : null}
+        {seed.date_purchased ? (
+          <Text style={[styles.bodyText, { color: colors.textSecondary }]}>
+            Purchased: {new Date(seed.date_purchased).toLocaleDateString()}
+          </Text>
+        ) : null}
+        {seed.planting_season ? <Text style={[styles.bodyText, { color: colors.textSecondary }]}>Plant: {seed.planting_season}</Text> : null}
+        {seed.harvest_season ? <Text style={[styles.bodyText, { color: colors.textSecondary }]}>Harvest: {seed.harvest_season}</Text> : null}
+        <View style={styles.actionRow}>
+          <Pressable
+            onPress={handleEdit}
+            accessibilityRole="button"
+            accessibilityLabel={`Edit ${seed.seed_name}`}
+            style={[styles.actionButton, { borderColor: colors.border }]}
+          >
+            <PencilLine size={16} color={colors.primary} />
+            <Text style={[styles.actionText, { color: colors.text }]}>Edit</Text>
+          </Pressable>
+          <Pressable
+            onPress={confirmDelete}
+            disabled={deleting}
+            accessibilityRole="button"
+            accessibilityLabel={`Delete ${seed.seed_name}`}
+            accessibilityState={{ disabled: deleting, busy: deleting }}
+            style={[styles.actionButton, { borderColor: colors.border, opacity: deleting ? 0.6 : 1 }]}
+          >
+            {deleting ? <ActivityIndicator size="small" color={colors.error} /> : <Trash2 size={16} color={colors.error} />}
+            <Text style={[styles.actionText, { color: colors.text }]}>Delete</Text>
+          </Pressable>
+        </View>
       </View>
 
       <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
@@ -335,6 +476,25 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+  },
+  actionRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  actionButton: {
+    flex: 1,
+    minHeight: 44,
+    borderWidth: 1,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexDirection: 'row',
+    gap: 8,
+    padding: 8,
+  },
+  actionText: {
+    fontSize: 13,
+    fontWeight: '700',
   },
   bodyText: {
     fontSize: 14,

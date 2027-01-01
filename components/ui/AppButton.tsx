@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 import { useTheme } from '@/lib/theme';
 import { AppText } from './AppText';
-import { spacing, radius, shadows, fontFamily, fontSize } from '@/lib/tokens';
+import { spacing, radius, shadows, fontFamily, fontSize, minTouchTarget } from '@/lib/tokens';
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger';
 
@@ -71,6 +71,9 @@ export function AppButton({
     <Pressable
       onPress={onPress}
       disabled={disabled || loading}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: disabled || loading, busy: loading }}
       style={(state) => [getContainerStyle(state), style]}
     >
       {loading ? (
@@ -93,6 +96,7 @@ export function AppButton({
 
 const styles = StyleSheet.create({
   button: {
+    minHeight: minTouchTarget,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',

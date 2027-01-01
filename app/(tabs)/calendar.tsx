@@ -16,6 +16,7 @@ import {
   TextInput,
   ActivityIndicator,
   Animated,
+  useWindowDimensions,
 } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import {
@@ -43,8 +44,10 @@ import {
   Calendar,
 } from 'lucide-react-native';
 import { supabase } from '@/lib/supabase';
+import { isAuthSessionMissingError } from '@supabase/supabase-js';
 import { useLocalSearchParams, router } from 'expo-router';
-import { useTheme } from '@/lib/theme';
+import { ThemeColors, useTheme } from '@/lib/theme';
+import { fontFamily, fontSize, minTouchTarget, radius, spacing } from '@/lib/tokens';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { CalendarWeatherIcon } from '../../components/Weather/AnimatedWeatherIcon';
 import { WeatherDetailModal } from '../../components/Weather/WeatherDetailModal';
@@ -123,7 +126,7 @@ const parseDays = (daysString: string): { start: number; end: number } => {
 };
 
 // ─── Legend ───────────────────────────────────────────────────────────────────
-function CategoryLegend({ colors }: { colors: any }) {
+function CategoryLegend({ colors }: { colors: ThemeColors }) {
   return (
     <View style={[legendStyles.wrap, { backgroundColor: colors.surface }]}>
       {(Object.keys(CATEGORY_COLORS) as EventCategory[]).map((cat) => (
@@ -177,13 +180,17 @@ function DayPanel({
   onAddEvent,
   onDeleteEvent,
   onClose,
+  availability,
+  rangeLabel,
 }: {
   date: Date | null;
   events: PlantingEvent[];
-  colors: any;
+  colors: ThemeColors;
   onAddEvent: () => void;
   onDeleteEvent: (id: string) => void;
   onClose: () => void;
+  availability: 'loaded' | 'loading' | 'error' | 'signed-out' | 'out-of-range';
+  rangeLabel: string;
 }) {
   const slideAnim = useRef(new Animated.Value(0)).current;
 
@@ -225,30 +232,41 @@ function DayPanel({
     >
       {/* Panel header */}
       <View style={[panelStyles.header, { borderBottomColor: colors.border }]}>
-        <Text style={[panelStyles.dateLabel, { color: colors.text }]}>
-          {format(date, 'EEEE, MMMM d')}
-        </Text>
+        <View style={panelStyles.dateHeading}>
+          <Text style={[panelStyles.eyebrow, { color: colors.textSecondary }]}>SELECTED DAY</Text>
+          <Text style={[panelStyles.dateLabel, { color: colors.text }]}>
+            {format(date, 'EEEE, MMMM d, yyyy')}
+          </Text>
+        </View>
         <View style={panelStyles.headerActions}>
           <Pressable
             style={[panelStyles.addBtn, { backgroundColor: colors.primary }]}
             onPress={onAddEvent}
+            accessibilityRole="button"
+            accessibilityLabel={`Add event on ${format(date, 'MMMM d, yyyy')}`}
           >
             <Plus size={13} color={colors.primaryText} />
             <Text style={[panelStyles.addBtnText, { color: colors.primaryText }]}>
               Add event
             </Text>
           </Pressable>
-          <Pressable onPress={onClose} style={panelStyles.closeBtn}>
+          <Pressable onPress={onClose} style={panelStyles.closeBtn} accessibilityRole="button" accessibilityLabel="Close selected day">
             <X size={16} color={colors.textSecondary} />
           </Pressable>
         </View>
       </View>
 
-      {/* Event list */}
-      {events.length === 0 ? (
+      {availability === 'loaded' && (
+        <Text style={[panelStyles.rangeLabel, { color: colors.textSecondary }]}>{rangeLabel}</Text>
+      )}
+      {availability !== 'loaded' || events.length === 0 ? (
         <View style={panelStyles.empty}>
           <Text style={[panelStyles.emptyText, { color: colors.textSecondary }]}>
-            {'No events — tap "+ Add event" to schedule one'}
+            {availability === 'loading' ? 'Loading events…'
+              : availability === 'error' ? 'Events could not be loaded.'
+              : availability === 'signed-out' ? 'Sign in to see your events.'
+              : availability === 'out-of-range' ? 'Events for this date are outside the loaded range. Switch to its month to load them.'
+              : 'No loaded events for this day.'}
           </Text>
         </View>
       ) : (
@@ -277,7 +295,6 @@ function DayPanel({
             <View style={panelStyles.eventInfo}>
               <Text
                 style={[panelStyles.seedName, { color: colors.text }]}
-                numberOfLines={1}
               >
                 {event.seedName}
               </Text>
@@ -291,7 +308,6 @@ function DayPanel({
               {event.notes ? (
                 <Text
                   style={[panelStyles.noteText, { color: colors.textSecondary }]}
-                  numberOfLines={1}
                 >
                   {event.notes}
                 </Text>
@@ -301,6 +317,8 @@ function DayPanel({
               onPress={() => onDeleteEvent(event.id)}
               style={panelStyles.delBtn}
               hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel={`Delete ${CATEGORY_LABELS[event.category]} event for ${event.seedName}`}
             >
               <Trash2 size={15} color={colors.error} />
             </Pressable>
@@ -324,13 +342,27 @@ const panelStyles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 14,
-    paddingVertical: 10,
+    paddingVertical: 12,
+    gap: 8,
     borderBottomWidth: 0.5,
   },
   dateLabel: {
-    fontSize: 14,
-    fontWeight: '600',
+    fontSize: fontSize.md,
+    fontFamily: fontFamily.semiBold,
+  },
+  dateHeading: {
     flex: 1,
+  },
+  eyebrow: {
+    fontSize: fontSize.xs,
+    fontFamily: fontFamily.semiBold,
+    letterSpacing: 0.6,
+  },
+  rangeLabel: {
+    fontSize: fontSize.xs,
+    paddingHorizontal: 14,
+    paddingTop: 10,
+    lineHeight: 16,
   },
   headerActions: {
     flexDirection: 'row',
@@ -342,7 +374,7 @@ const panelStyles = StyleSheet.create({
     alignItems: 'center',
     gap: 4,
     paddingHorizontal: 10,
-    paddingVertical: 5,
+    minHeight: minTouchTarget,
     borderRadius: 8,
   },
   addBtnText: {
@@ -350,7 +382,10 @@ const panelStyles = StyleSheet.create({
     fontWeight: '600',
   },
   closeBtn: {
-    padding: 4,
+    minWidth: minTouchTarget,
+    minHeight: minTouchTarget,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   empty: {
     padding: 16,
@@ -395,14 +430,140 @@ const panelStyles = StyleSheet.create({
     marginTop: 1,
   },
   delBtn: {
-    padding: 4,
+    minWidth: minTouchTarget,
+    minHeight: minTouchTarget,
+    justifyContent: 'center',
+    alignItems: 'center',
     flexShrink: 0,
+  },
+});
+
+function UpcomingEvents({
+  events,
+  month,
+  colors,
+  status,
+  onSelectDate,
+}: {
+  events: PlantingEvent[];
+  month: Date;
+  colors: ThemeColors;
+  status: 'loaded' | 'loading' | 'error' | 'signed-out';
+  onSelectDate: (date: Date) => void;
+}) {
+  return (
+    <View style={[upcomingStyles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+      <Text accessibilityRole="header" style={[upcomingStyles.title, { color: colors.text }]}>Upcoming events</Text>
+      <Text style={[upcomingStyles.subtitle, { color: colors.textSecondary }]}>
+        Starting {format(startOfMonth(month), 'MMM d, yyyy')} – {format(endOfMonth(month), 'MMM d, yyyy')}; today onwards
+      </Text>
+      {status === 'loading' ? (
+        <View style={upcomingStyles.messageRow}>
+          <ActivityIndicator size="small" color={colors.primary} />
+          <Text style={[upcomingStyles.message, { color: colors.textSecondary }]}>Loading events…</Text>
+        </View>
+      ) : status === 'error' ? (
+        <Text style={[upcomingStyles.message, { color: colors.textSecondary }]}>Events could not be loaded.</Text>
+      ) : status === 'signed-out' ? (
+        <Text style={[upcomingStyles.message, { color: colors.textSecondary }]}>Sign in to see upcoming events.</Text>
+      ) : events.length === 0 ? (
+        <Text style={[upcomingStyles.message, { color: colors.textSecondary }]}>No upcoming events starting in this month.</Text>
+      ) : events.map((event) => (
+        <Pressable
+          key={event.id}
+          accessibilityRole="button"
+          accessibilityLabel={`${CATEGORY_LABELS[event.category]}: ${event.seedName}, ${format(event.date, 'MMMM d, yyyy')}`}
+          onPress={() => onSelectDate(event.date)}
+          style={[upcomingStyles.event, { borderTopColor: colors.border }]}
+        >
+          <View style={[upcomingStyles.dateBlock, { backgroundColor: colors.surface }]}>
+            <Text style={[upcomingStyles.dateMonth, { color: colors.textSecondary }]}>{format(event.date, 'MMM')}</Text>
+            <Text style={[upcomingStyles.dateDay, { color: colors.primary }]}>{format(event.date, 'd')}</Text>
+          </View>
+          <View style={upcomingStyles.eventCopy}>
+            <Text style={[upcomingStyles.eventName, { color: colors.text }]}>{event.seedName}</Text>
+            <Text style={[upcomingStyles.eventCategory, { color: colors.textSecondary }]}>{CATEGORY_LABELS[event.category]}</Text>
+          </View>
+          <View style={[upcomingStyles.categoryMark, { backgroundColor: CATEGORY_COLORS[event.category] }]} />
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
+const upcomingStyles = StyleSheet.create({
+  card: {
+    marginHorizontal: 12,
+    marginTop: 12,
+    padding: spacing.md,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+  },
+  title: {
+    fontSize: fontSize.lg,
+    fontFamily: fontFamily.semiBold,
+  },
+  subtitle: {
+    fontSize: fontSize.xs,
+    lineHeight: 17,
+    marginTop: spacing.xs,
+    marginBottom: spacing.sm,
+  },
+  messageRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  message: {
+    fontSize: fontSize.sm,
+    lineHeight: 19,
+    paddingVertical: spacing.sm,
+  },
+  event: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    minHeight: minTouchTarget,
+    paddingVertical: spacing.sm,
+    borderTopWidth: 1,
+  },
+  dateBlock: {
+    width: 52,
+    minHeight: 52,
+    borderRadius: radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dateMonth: {
+    fontSize: fontSize.xs,
+    fontFamily: fontFamily.medium,
+  },
+  dateDay: {
+    fontSize: fontSize.xl,
+    fontFamily: fontFamily.bold,
+  },
+  eventCopy: {
+    flex: 1,
+  },
+  eventName: {
+    fontSize: fontSize.md,
+    fontFamily: fontFamily.semiBold,
+  },
+  eventCategory: {
+    fontSize: fontSize.sm,
+    marginTop: 2,
+  },
+  categoryMark: {
+    width: 8,
+    height: 8,
+    borderRadius: radius.full,
   },
 });
 
 // ─── Main Screen ──────────────────────────────────────────────────────────────
 export default function CalendarScreen() {
   const { colors } = useTheme();
+  const { width } = useWindowDimensions();
   const { checkFeature } = usePremiumFeature();
   const params = useLocalSearchParams();
 
@@ -410,6 +571,9 @@ export default function CalendarScreen() {
   const [events, setEvents] = useState<PlantingEvent[]>([]);
   const [loading, setLoading] = useState(false);
   const [eventsError, setEventsError] = useState(false);
+  const [eventAccess, setEventAccess] = useState<'unknown' | 'signed-in' | 'signed-out'>('unknown');
+  const [loadedEventRange, setLoadedEventRange] = useState<string | 'all' | null>(null);
+  const eventRequestRef = useRef(0);
   const [selectedDate, setSelectedDate] = useState<Date | null>(null);
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [isAddEventModalVisible, setIsAddEventModalVisible] = useState(false);
@@ -462,10 +626,12 @@ export default function CalendarScreen() {
   useEffect(() => {
     fetchEventsForMonth(currentDate);
     fetchWeatherForMonth(currentDate);
+    return () => { eventRequestRef.current += 1; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentDate]);
 
   const fetchEvents = async () => {
+    const requestId = ++eventRequestRef.current;
     setLoading(true);
     setEventsError(false);
     try {
@@ -473,12 +639,21 @@ export default function CalendarScreen() {
         data: { user },
         error: authError,
       } = await supabase.auth.getUser();
-      if (authError || !user) return;
+      if (authError && !isAuthSessionMissingError(authError)) throw authError;
+      if (!user) {
+        if (requestId === eventRequestRef.current) {
+          setEvents([]);
+          setLoadedEventRange(null);
+          setEventAccess('signed-out');
+        }
+        return;
+      }
       const { data, error } = await supabase
         .from('calendar_events')
         .select('*')
         .eq('user_id', user.id);
       if (error) throw error;
+      if (requestId !== eventRequestRef.current) return;
       setEvents(
         (data || []).map((e: any) => ({
           id: e.id,
@@ -490,15 +665,18 @@ export default function CalendarScreen() {
           notes: e.notes,
         }))
       );
+      setLoadedEventRange('all');
+      setEventAccess('signed-in');
     } catch (error) {
       console.error('Error fetching events:', error);
-      setEventsError(true);
+      if (requestId === eventRequestRef.current) setEventsError(true);
     } finally {
-      setLoading(false);
+      if (requestId === eventRequestRef.current) setLoading(false);
     }
   };
 
   const fetchEventsForMonth = async (date: Date) => {
+    const requestId = ++eventRequestRef.current;
     setLoading(true);
     setEventsError(false);
     try {
@@ -506,7 +684,15 @@ export default function CalendarScreen() {
         data: { user },
         error: authError,
       } = await supabase.auth.getUser();
-      if (authError || !user) return;
+      if (authError && !isAuthSessionMissingError(authError)) throw authError;
+      if (!user) {
+        if (requestId === eventRequestRef.current) {
+          setEvents([]);
+          setLoadedEventRange(null);
+          setEventAccess('signed-out');
+        }
+        return;
+      }
       const { data, error } = await supabase
         .from('calendar_events')
         .select('*')
@@ -514,6 +700,7 @@ export default function CalendarScreen() {
         .gte('event_date', subDays(startOfMonth(date), 30).toISOString())
         .lte('event_date', endOfMonth(date).toISOString());
       if (error) throw error;
+      if (requestId !== eventRequestRef.current) return;
       setEvents(
         (data || []).map((e: any) => ({
           id: e.id,
@@ -525,11 +712,13 @@ export default function CalendarScreen() {
           notes: e.notes,
         }))
       );
+      setLoadedEventRange(format(date, 'yyyy-MM'));
+      setEventAccess('signed-in');
     } catch (error) {
       console.error('Error fetching month events:', error);
-      setEventsError(true);
+      if (requestId === eventRequestRef.current) setEventsError(true);
     } finally {
-      setLoading(false);
+      if (requestId === eventRequestRef.current) setLoading(false);
     }
   };
 
@@ -649,8 +838,30 @@ export default function CalendarScreen() {
   const nextMonth = () => setCurrentDate(addMonths(currentDate, 1));
   const previousMonth = () => setCurrentDate(addMonths(currentDate, -1));
 
+  const monthStart = startOfMonth(currentDate);
+  const monthEnd = endOfMonth(currentDate);
+  const loadedStart = subDays(monthStart, 30);
+  const currentMonthLoaded = loadedEventRange === 'all' || loadedEventRange === format(currentDate, 'yyyy-MM');
+  const eventsAvailable = !loading && !eventsError && eventAccess === 'signed-in' && currentMonthLoaded;
+  const isDateWithinLoadedRange = (date: Date) => loadedEventRange === 'all'
+    || (startOfDay(date) >= startOfDay(loadedStart) && startOfDay(date) <= monthEnd);
+  const upcomingEvents = eventsAvailable
+    ? events
+      .filter((event) => event.date >= monthStart && event.date <= monthEnd && event.date >= startOfDay(new Date()))
+      .slice()
+      .sort((a, b) => a.date.getTime() - b.date.getTime())
+    : [];
+  const dayAvailability = !loading && eventsError ? 'error'
+    : !loading && eventAccess === 'signed-out' ? 'signed-out'
+    : !eventsAvailable ? 'loading'
+    : selectedDate && !isDateWithinLoadedRange(selectedDate) ? 'out-of-range'
+    : 'loaded';
+  const dayRangeLabel = loadedEventRange === 'all'
+    ? 'Showing all loaded events for this day.'
+    : `Showing events starting ${format(loadedStart, 'MMM d, yyyy')} – ${format(monthEnd, 'MMM d, yyyy')}.`;
+
   const getEventsForDate = (date: Date) =>
-    events.filter((e) => {
+    (eventsAvailable && isDateWithinLoadedRange(date) ? events : []).filter((e) => {
       if (!e.endDate) {
         return isSameDay(e.date, date);
       }
@@ -823,6 +1034,8 @@ export default function CalendarScreen() {
           <Pressable
             onPress={previousMonth}
             style={[styles.iconButton, { backgroundColor: colors.surface }]}
+            accessibilityRole="button"
+            accessibilityLabel="Previous month"
           >
             <ChevronLeft size={22} color={colors.icon} />
           </Pressable>
@@ -832,13 +1045,15 @@ export default function CalendarScreen() {
           <Pressable
             onPress={nextMonth}
             style={[styles.iconButton, { backgroundColor: colors.surface }]}
+            accessibilityRole="button"
+            accessibilityLabel="Next month"
           >
             <ChevronRight size={22} color={colors.icon} />
           </Pressable>
         </View>
 
         {/* ── Calendar grid ── */}
-        <View style={[styles.calendar, { backgroundColor: colors.card }]}>
+        <View style={[styles.calendar, width < 360 && styles.compactCalendar, { backgroundColor: colors.card }]}>
           {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => (
             <Text
               key={d}
@@ -866,6 +1081,10 @@ export default function CalendarScreen() {
             return (
               <Pressable
                 key={date.toISOString()}
+                accessibilityRole="button"
+                accessibilityLabel={`${format(date, 'EEEE, MMMM d, yyyy')}${eventsAvailable && isDateWithinLoadedRange(date) ? `, ${dateEvents.length} loaded ${dateEvents.length === 1 ? 'event' : 'events'}` : ''}${isToday ? ', today' : ''}`}
+                accessibilityState={{ selected: Boolean(isSelected) }}
+                accessibilityHint={isSelected ? 'Double tap to add an event.' : 'Double tap to view this day.'}
                 onPress={() => {
                   if (
                     isSelected &&
@@ -905,6 +1124,8 @@ export default function CalendarScreen() {
                             setSelectedDate(date);
                             setIsWeatherModalVisible(true);
                           }}
+                          accessibilityRole="button"
+                          accessibilityLabel={`View weather for ${format(date, 'MMMM d, yyyy')}`}
                         >
                           <WeatherIconBoundary>
                             <CalendarWeatherIcon
@@ -988,13 +1209,25 @@ export default function CalendarScreen() {
             onAddEvent={() => openAddEventModal({ date: selectedDate })}
             onDeleteEvent={handleDeleteEvent}
             onClose={() => setSelectedDate(null)}
+            availability={dayAvailability}
+            rangeLabel={dayRangeLabel}
           />
         )}
+
+        <UpcomingEvents
+          events={upcomingEvents}
+          month={currentDate}
+          colors={colors}
+          status={dayAvailability === 'out-of-range' ? 'loaded' : dayAvailability}
+          onSelectDate={setSelectedDate}
+        />
 
         {/* ── Global "Add Event" FAB ── */}
         <Pressable
           style={[styles.fab, { backgroundColor: colors.primary }]}
           onPress={() => openAddEventModal({})}
+          accessibilityRole="button"
+          accessibilityLabel="Add event"
         >
           <Plus size={22} color={colors.primaryText} />
           <Text style={[styles.fabText, { color: colors.primaryText }]}>
@@ -1002,17 +1235,6 @@ export default function CalendarScreen() {
           </Text>
         </Pressable>
 
-        {/* ── Loading indicator ── */}
-        {loading && (
-          <View style={styles.loadingContainer}>
-            <ActivityIndicator size="small" color={colors.primary} />
-            <Text
-              style={[styles.loadingText, { color: colors.textSecondary }]}
-            >
-              Loading events…
-            </Text>
-          </View>
-        )}
       </KeyboardAwareScrollView>
 
       {/* ════════════════════════════════════════════════
@@ -1408,29 +1630,37 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingVertical: 16,
   },
   monthText: {
-    fontSize: 20,
-    fontWeight: '700',
+    fontSize: fontSize.xl,
+    fontFamily: fontFamily.bold,
   },
   iconButton: {
-    padding: 8,
-    borderRadius: 8,
+    minWidth: minTouchTarget,
+    minHeight: minTouchTarget,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderRadius: radius.md,
   },
 
   // Grid
   calendar: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    paddingHorizontal: 8,
-    paddingBottom: 8,
+    marginHorizontal: 12,
+    borderRadius: radius.lg,
+    padding: 8,
+  },
+  compactCalendar: {
+    marginHorizontal: 0,
+    paddingHorizontal: 4,
   },
   weekDay: {
     width: '14.28%',
     textAlign: 'center',
-    paddingVertical: 6,
-    fontSize: 11,
+    paddingVertical: 10,
+    fontSize: fontSize.xs,
     fontWeight: '600',
     letterSpacing: 0.5,
   },
@@ -1438,7 +1668,7 @@ const styles = StyleSheet.create({
   // Day cell
   day: {
     width: '14.28%',
-    minHeight: 56,
+    minHeight: 60,
     justifyContent: 'flex-start',
     alignItems: 'center',
     paddingVertical: 4,
@@ -1485,8 +1715,8 @@ const styles = StyleSheet.create({
     borderRadius: 12,
   },
   dayText: {
-    fontSize: 13,
-    fontWeight: '500',
+    fontSize: fontSize.sm,
+    fontFamily: fontFamily.medium,
   },
 
   // Event dots
@@ -1518,18 +1748,6 @@ const styles = StyleSheet.create({
   fabText: {
     fontSize: 15,
     fontWeight: '600',
-  },
-
-  // Loading
-  loadingContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    paddingVertical: 12,
-  },
-  loadingText: {
-    fontSize: 13,
   },
 
   // Modal
