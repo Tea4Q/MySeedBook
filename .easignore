@@ -37,6 +37,11 @@ yarn-error.log*
 *.swo
 *.DS_Store
 
+# Secrets (this file replaces .gitignore for EAS uploads)
+.env
+.env.*
+google-play-service-account.json
+
 # Git
 .git/
 .gitignore
