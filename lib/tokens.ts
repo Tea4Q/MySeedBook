@@ -20,6 +20,8 @@ export const radius = {
   full: 9999,
 } as const;
 
+export const minTouchTarget = 44;
+
 export const fontFamily = {
   regular: 'Poppins-Regular',
   medium: 'Poppins-Medium',

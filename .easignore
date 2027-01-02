@@ -37,6 +37,24 @@ yarn-error.log*
 *.swo
 *.DS_Store
 
+# Generated native projects: EAS creates them from app.json
+/android/
+/ios/
+
+# Large local files the app does not use
+*.apk
+*.aab
+*.ipa
+/assets/Nano/
+/assets/screenshots.zip
+/playwright-report/
+/test-results/
+
+# Secrets (this file replaces .gitignore for EAS uploads)
+.env
+.env.*
+google-play-service-account.json
+
 # Git
 .git/
 .gitignore

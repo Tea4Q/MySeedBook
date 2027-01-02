@@ -24,7 +24,7 @@ import type { Supplier } from '@/types/database';
 import AddSupplierForm from '../AddSupplierForm';
 
 interface SupplierInputProps {
-  onSelect: (supplier: Supplier) => void;
+  onSelect: (supplier: Supplier | null) => void;
   selectedSupplier?: Supplier | null;
   placeholder?: string;
 }
@@ -43,9 +43,14 @@ export function SupplierInput({
   const [showDropdown, setShowDropdown] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
   const isSelectingRef = useRef(false);
+  const preserveInputOnClearRef = useRef(false);
 
   // Update input when selectedSupplier changes
   useEffect(() => {
+    if (!selectedSupplier && preserveInputOnClearRef.current) {
+      preserveInputOnClearRef.current = false;
+      return;
+    }
     const newValue = selectedSupplier?.supplier_name || '';
     setInputValue(newValue);
   }, [selectedSupplier]);
@@ -111,6 +116,10 @@ export function SupplierInput({
 
   const handleInputChange = (text: string) => {
     setInputValue(text);
+    if (selectedSupplier && text !== selectedSupplier.supplier_name) {
+      preserveInputOnClearRef.current = true;
+      onSelect(null);
+    }
     filterSuppliers(text);
   };
 
@@ -262,7 +271,7 @@ export function SupplierInput({
 const styles = StyleSheet.create({
   container: {
     position: 'relative',
-    zIndex: 1,
+    zIndex: 1000,
   },
   input: {
     borderRadius: 12,
@@ -331,7 +340,7 @@ const styles = StyleSheet.create({
   modalContent: {
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
-    maxHeight: '90%',
+    height: '90%',
   },
   modalHeader: {
     flexDirection: 'row',

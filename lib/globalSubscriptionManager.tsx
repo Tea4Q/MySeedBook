@@ -32,6 +32,15 @@ import { supabase } from './supabase';
 
 const CACHE_KEY_PREFIX = '@subscription_cache_v1';
 
+const FREE_SUBSCRIPTION_INFO: SubscriptionInfo = {
+  tier: 'free',
+  isPremium: false,
+  isVoice: false,
+  planType: null,
+  renewalDate: null,
+  raw: null,
+};
+
 type CachedSubscriptionState = Pick<
   SubscriptionInfo,
   'tier' | 'isPremium' | 'isVoice' | 'planType' | 'renewalDate'
@@ -104,6 +113,8 @@ export interface GlobalSubscriptionContextValue {
   planLabel: string;
   /** True while fetching subscription state */
   isLoading: boolean;
+  /** True when web subscription verification could not be completed */
+  subscriptionVerificationError: boolean;
   /** Current RevenueCat offerings. Null until loaded. */
   offerings: PurchasesOfferings | null;
   /** Whether the user is within the refund eligibility window */
@@ -117,7 +128,7 @@ export interface GlobalSubscriptionContextValue {
   /** Restore purchases (required by App Store & Google Play) */
   restore: () => Promise<boolean>;
   /** Refresh subscription state from RevenueCat */
-  refresh: () => Promise<void>;
+  refresh: () => Promise<SubscriptionInfo>;
   /** Open platform subscription management page */
   openManageSubscriptions: () => Promise<void>;
   /** Deep-link to platform refund page if within window */
@@ -134,13 +145,21 @@ const defaultValue: GlobalSubscriptionContextValue = {
   renewalDate: null,
   planLabel: 'Free',
   isLoading: true,
+  subscriptionVerificationError: false,
   offerings: null,
   isEligibleForRefund: false,
   isResubscribeBlocked: false,
   resubscribeAllowedFrom: null,
   purchase: async () => false,
   restore: async () => false,
-  refresh: async () => {},
+  refresh: async () => ({
+    tier: 'free',
+    isPremium: false,
+    isVoice: false,
+    planType: null,
+    renewalDate: null,
+    raw: null,
+  }),
   openManageSubscriptions: async () => {},
   requestRefund: async () => {},
 };
@@ -162,19 +181,18 @@ export function GlobalSubscriptionProvider({
   children,
   userId,
 }: GlobalSubscriptionProviderProps) {
-  const [info, setInfo] = useState<SubscriptionInfo>({
-    tier: 'free',
-    isPremium: false,
-    isVoice: false,
-    planType: null,
-    renewalDate: null,
-    raw: null,
-  });
+  const [info, setInfo] = useState<SubscriptionInfo>(FREE_SUBSCRIPTION_INFO);
   const [isLoading, setIsLoading] = useState(true);
+  const [webVerification, setWebVerification] = useState<{ userId: string | null; failed: boolean }>({
+    userId: null,
+    failed: false,
+  });
   const [offerings, setOfferings] = useState<PurchasesOfferings | null>(null);
   const [isResubscribeBlocked, setIsResubscribeBlocked] = useState(false);
   const [resubscribeAllowedFrom, setResubscribeAllowedFrom] = useState<string | null>(null);
-  const lastVerifiedWebInfoRef = useRef<SubscriptionInfo | null>(null);
+  const lastVerifiedWebInfoRef = useRef<{ userId: string | null; info: SubscriptionInfo } | null>(null);
+  const currentUserIdRef = useRef(userId);
+  currentUserIdRef.current = userId;
   const initRef = useRef(false);
 
   // ─── Init RevenueCat whenever userId changes ───────────────────────────────
@@ -189,16 +207,10 @@ export function GlobalSubscriptionProvider({
           setIsLoading(false); // unblock UI — background refresh will follow
         }
       } else if (!userId) {
-        setInfo({
-          tier: 'free',
-          isPremium: false,
-          isVoice: false,
-          planType: null,
-          renewalDate: null,
-          raw: null,
-        });
+        setInfo(FREE_SUBSCRIPTION_INFO);
         setOfferings(null);
         lastVerifiedWebInfoRef.current = null;
+        setWebVerification({ userId: null, failed: false });
       }
 
       // ── 2. Full RevenueCat init + refresh in background ─────────────────────
@@ -211,8 +223,10 @@ export function GlobalSubscriptionProvider({
           await checkResubscribeBlock(userId);
         }
       } finally {
-        setIsLoading(false);
-        initRef.current = true;
+        if (currentUserIdRef.current === userId) {
+          setIsLoading(false);
+          initRef.current = true;
+        }
       }
     };
     bootstrap();
@@ -233,17 +247,9 @@ export function GlobalSubscriptionProvider({
       };
     }
 
-    const { data } = await supabase.auth.getSession();
-    if (!data.session) {
-      return {
-        tier: 'free',
-        isPremium: false,
-        isVoice: false,
-        planType: null,
-        renewalDate: null,
-        raw: null,
-      };
-    }
+    const { data, error: sessionError } = await supabase.auth.getSession();
+    if (sessionError) throw sessionError;
+    if (!data.session) throw new Error('No active session available to verify subscription access.');
 
     const { data: response, error } = await supabase.functions.invoke('revenuecat-entitlement-status');
     if (error) {
@@ -261,22 +267,28 @@ export function GlobalSubscriptionProvider({
     };
   }, [userId]);
 
-  const refreshInternal = async (uidForCache?: string) => {
+  const refreshInternal = async (uidForCache?: string): Promise<SubscriptionInfo> => {
     if (Platform.OS === 'web') {
       try {
         const latest = await fetchWebEntitlementStatus();
         if (!latest) {
-          return;
+          return info;
         }
+        if ((uidForCache ?? null) !== currentUserIdRef.current) return FREE_SUBSCRIPTION_INFO;
         setInfo(latest);
         setOfferings(null);
-        lastVerifiedWebInfoRef.current = latest;
-        return;
-      } catch {
-        if (lastVerifiedWebInfoRef.current) {
-          setInfo(lastVerifiedWebInfoRef.current);
+        lastVerifiedWebInfoRef.current = { userId: uidForCache ?? null, info: latest };
+        setWebVerification({ userId: uidForCache ?? null, failed: false });
+        return latest;
+      } catch (error) {
+        console.error('Unable to verify subscription access:', error);
+        if ((uidForCache ?? null) !== currentUserIdRef.current) return FREE_SUBSCRIPTION_INFO;
+        setWebVerification({ userId: uidForCache ?? null, failed: true });
+        if (lastVerifiedWebInfoRef.current?.userId === (uidForCache ?? null)) {
+          setInfo(lastVerifiedWebInfoRef.current.info);
+          return lastVerifiedWebInfoRef.current.info;
         }
-        return;
+        return FREE_SUBSCRIPTION_INFO;
       }
     }
 
@@ -290,6 +302,7 @@ export function GlobalSubscriptionProvider({
     if (uidForCache) {
       saveSubscriptionCache(uidForCache, latest);
     }
+    return latest;
   };
 
   const checkResubscribeBlock = async (uid: string) => {
@@ -317,8 +330,9 @@ export function GlobalSubscriptionProvider({
   };
 
   const refresh = useCallback(async () => {
-    await refreshInternal(userId ?? undefined);
+    const latest = await refreshInternal(userId ?? undefined);
     if (userId) await checkResubscribeBlock(userId);
+    return latest;
   }, [userId]);
 
   useEffect(() => {
@@ -466,18 +480,23 @@ export function GlobalSubscriptionProvider({
 
   // ─── Derived values ───────────────────────────────────────────────────────
 
+  const effectiveInfo = Platform.OS === 'web' && lastVerifiedWebInfoRef.current?.userId !== userId
+    ? FREE_SUBSCRIPTION_INFO
+    : info;
   const planLabel = (() => {
-    if (!info.isPremium) return 'Free';
-    const billing = info.planType === 'yearly' ? 'Yearly' : 'Monthly';
-    if (info.tier === 'voice') return `Voice & AI ${billing}`;
+    if (!effectiveInfo.isPremium) return 'Free';
+    const billing = effectiveInfo.planType === 'yearly' ? 'Yearly' : 'Monthly';
+    if (effectiveInfo.tier === 'voice') return `Voice & AI ${billing}`;
     return `Essential ${billing}`;
   })();
+  const waitingForWebVerification = Platform.OS === 'web' && userId !== null && webVerification.userId !== userId;
+  const subscriptionVerificationError = Platform.OS === 'web' && webVerification.userId === userId && webVerification.failed;
 
   const isEligibleForRefund = (() => {
-    if (!info.isPremium || !info.renewalDate) return false;
-    const renewalMs = new Date(info.renewalDate).getTime();
+    if (!effectiveInfo.isPremium || !effectiveInfo.renewalDate) return false;
+    const renewalMs = new Date(effectiveInfo.renewalDate).getTime();
     const nowMs = Date.now();
-    const cycleDays = info.planType === 'yearly' ? 365 : 30;
+    const cycleDays = effectiveInfo.planType === 'yearly' ? 365 : 30;
     const purchaseMs = renewalMs - cycleDays * 24 * 60 * 60 * 1000;
     const daysSincePurchase = (nowMs - purchaseMs) / (1000 * 60 * 60 * 24);
     const window = info.planType === 'yearly' ? 15 : 7;
@@ -487,13 +506,14 @@ export function GlobalSubscriptionProvider({
   return (
     <GlobalSubscriptionContext.Provider
       value={{
-        isPremium: info.isPremium,
-        isVoice: info.isVoice,
-        tier: info.tier,
-        planType: info.planType,
-        renewalDate: info.renewalDate,
+        isPremium: effectiveInfo.isPremium,
+        isVoice: effectiveInfo.isVoice,
+        tier: effectiveInfo.tier,
+        planType: effectiveInfo.planType,
+        renewalDate: effectiveInfo.renewalDate,
         planLabel,
-        isLoading,
+        isLoading: isLoading || waitingForWebVerification,
+        subscriptionVerificationError,
         offerings,
         isEligibleForRefund,
         isResubscribeBlocked,

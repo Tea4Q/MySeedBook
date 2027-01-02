@@ -1,5 +1,4 @@
-import { Dimensions, Platform } from 'react-native';
-import { useState, useEffect } from 'react';
+import { Dimensions, Platform, useWindowDimensions } from 'react-native';
 
 export interface ResponsiveConfig {
   isTablet: boolean;
@@ -13,6 +12,10 @@ export interface ResponsiveConfig {
 
 export const getResponsiveConfig = (): ResponsiveConfig => {
   const { width, height } = Dimensions.get('window');
+  return getResponsiveConfigForDimensions(width, height);
+};
+
+const getResponsiveConfigForDimensions = (width: number, height: number): ResponsiveConfig => {
   const isLandscape = width > height;
   
   // More robust tablet detection
@@ -90,20 +93,6 @@ export const getResponsiveConfig = (): ResponsiveConfig => {
 };
 
 export const useResponsive = (): ResponsiveConfig => {
-  const [config, setConfig] = useState<ResponsiveConfig>(getResponsiveConfig);
-
-  useEffect(() => {
-    const subscription = Dimensions.addEventListener('change', ({ window }) => {
-     
-      // Add a small delay to ensure the dimensions are fully updated
-      setTimeout(() => {
-        const newConfig = getResponsiveConfig();
-        setConfig(newConfig);
-      }, 100);
-    });
-
-    return () => subscription?.remove();
-  }, []);
-
-  return config;
+  const { width, height } = useWindowDimensions();
+  return getResponsiveConfigForDimensions(width, height);
 };

@@ -1,45 +1,15 @@
 import React from 'react';
-import {
-  View,
-  Text,
-  Pressable,
-  StyleSheet,
-  Platform,
-  ActivityIndicator,
-  ScrollView,
-} from 'react-native';
-import {
-  ChevronRight,
-  Edit3,
-  Tally4,
-  Trash2,
-  Leaf,
-  Flower2,
-  Wheat,
-  Carrot,
-  Apple,
-  Cherry,
-} from 'lucide-react-native';
+import { View, Text, Pressable, StyleSheet, useWindowDimensions } from 'react-native';
 import { SmartImage } from '@/components/SmartImage';
 import SeedImageCarousel from '@/components/SeedImageCarousel';
 import { Seed } from '@/types/database';
 import { useTheme } from '@/lib/theme';
 import { spacing, radius, shadows, fontFamily, fontSize } from '@/lib/tokens';
-import {
-  getSeedPacketInsight,
-  getSeedQuantityLabel,
-  getSeedProvenanceLabel,
-} from '@/lib/services/seedCabinetService';
+import { getSeedQuantityLabel } from '@/lib/services/seedCabinetService';
 
 interface SeedCardProps {
   seed: Seed;
   onPress: () => void;
-  onEdit?: () => void;
-  onDelete?: () => void;
-  isHighlighted?: boolean;
-  isDeleting?: boolean;
-  cardWidth?: number;
-  isTablet?: boolean;
 }
 
 const SUPABASE_URL = 'https://fodtwysfcqltykejkffn.supabase.co';
@@ -54,17 +24,12 @@ function constructSeedImageUrl(path: string): string {
 }
 
 function getSeedImageUris(seed: Seed): string[] {
-  if (!seed.seed_images) {
-    return [];
-  }
+  if (!seed.seed_images) return [];
 
   if (Array.isArray(seed.seed_images)) {
     return seed.seed_images
       .map((image) => {
-        if (!image || typeof image !== 'object' || typeof image.url !== 'string') {
-          return null;
-        }
-
+        if (!image || typeof image !== 'object' || typeof image.url !== 'string') return null;
         const trimmedUrl = image.url.trim();
         return trimmedUrl ? constructSeedImageUrl(trimmedUrl) : null;
       })
@@ -91,201 +56,55 @@ function getSeedFallbackImageUri(seed: Seed): string {
   return 'https://images.unsplash.com/photo-1530836369250-ef72a3f5cda8?w=400&h=400&fit=crop&crop=center&auto=format&q=60';
 }
 
-function getSeedImageUri(seed: Seed): string {
-  const imageUris = getSeedImageUris(seed);
-  return imageUris[0] ?? getSeedFallbackImageUri(seed);
-}
-
-function getSeedTypeIcon(type: string): React.ReactNode {
-  const t = type.toLowerCase();
-  if (t.includes('vegetable')) return <Carrot size={16} color="#4CAF50" />;
-  if (t.includes('fruit')) return <Apple size={16} color="#FF9800" />;
-  if (t.includes('flower')) return <Flower2 size={16} color="#E91E63" />;
-  if (t.includes('herb')) return <Leaf size={16} color="#8BC34A" />;
-  if (t.includes('grain')) return <Wheat size={16} color="#FFEB3B" />;
-  if (t.includes('cherry')) return <Cherry size={16} color="#FF5722" />;
-  return null;
-}
-
-export function SeedCard({
-  seed,
-  onPress,
-  onEdit,
-  onDelete,
-  isHighlighted = false,
-  isDeleting = false,
-  cardWidth,
-  isTablet = false,
-}: SeedCardProps) {
+export function SeedCard({ seed, onPress }: SeedCardProps) {
   const { colors } = useTheme();
+  const { fontScale } = useWindowDimensions();
   const [isCarouselVisible, setIsCarouselVisible] = React.useState(false);
   const seedImageUris = getSeedImageUris(seed);
   const hasUploadedImages = seedImageUris.length > 0;
-  const imageUri = getSeedImageUri(seed);
-  const insight = getSeedPacketInsight(seed);
-
-  const supplierName = seed.suppliers?.supplier_name?.trim();
-  const sourceValue = getSeedProvenanceLabel({
-    supplierName: supplierName || seed.supplier_id,
-    source: seed.source,
-  });
+  const quantity = getSeedQuantityLabel(seed.quantity, seed.quantity_unit);
 
   return (
     <>
-      <Pressable
-        style={[
-          styles.card,
-          {
-            backgroundColor: isHighlighted ? colors.success : colors.card,
-            shadowColor: colors.shadowColor,
-            width: cardWidth,
-            marginHorizontal: cardWidth ? spacing.sm : spacing.md,
-          },
-        ]}
-        onPress={onPress}
-      >
+      <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border, shadowColor: colors.shadowColor }]}>
         <Pressable
           style={styles.imageContainer}
-          onPress={hasUploadedImages ? () => setIsCarouselVisible(true) : undefined}
-          disabled={!hasUploadedImages}
-          accessibilityRole={hasUploadedImages ? 'button' : undefined}
-          accessibilityLabel={hasUploadedImages ? `Open ${seed.seed_name} image gallery` : undefined}
+          onPress={hasUploadedImages ? () => setIsCarouselVisible(true) : onPress}
+          accessibilityRole="button"
+          accessibilityLabel={hasUploadedImages ? `Open ${seed.seed_name} image gallery` : `View ${seed.seed_name} details`}
         >
           <SmartImage
-            uri={imageUri}
+            uri={seedImageUris[0] ?? getSeedFallbackImageUri(seed)}
             style={styles.seedImage}
             resizeMode="cover"
             fallbackUri={DEFAULT_FALLBACK_IMAGE}
           />
           {hasUploadedImages && (
-            <View style={[styles.imageBadge, { backgroundColor: 'rgba(0,0,0,0.58)' }]}>
-              <Text style={[styles.imageBadgeText, { fontFamily: fontFamily.medium, color: '#fff' }]}>
+            <View style={styles.imageBadge}>
+              <Text style={styles.imageBadgeText}>
                 {seedImageUris.length} {seedImageUris.length === 1 ? 'photo' : 'photos'}
               </Text>
             </View>
           )}
         </Pressable>
 
-        <View style={styles.content}>
-          <View style={styles.nameRow}>
-            <Text style={[styles.seedName, { color: colors.text, fontFamily: fontFamily.bold }]}>
-              {seed.seed_name}
-            </Text>
-            <View style={[styles.typeBadge, { backgroundColor: colors.surface }]}>
-              {getSeedTypeIcon(seed.type)}
-              <Text style={[styles.typeText, { color: colors.primary, fontFamily: fontFamily.medium }]}>
-                {seed.type}
-              </Text>
-            </View>
-          </View>
-
-          <View style={[styles.statusStrip, { backgroundColor: colors.surface }]}>
-            <View
-              style={[
-                styles.statusBadge,
-                insight.status === 'low-viability' && { backgroundColor: colors.error },
-                insight.status === 'use-soon' && { backgroundColor: colors.warning },
-                insight.status === 'fresh' && { backgroundColor: colors.success },
-              ]}
-            >
-              <Text style={[styles.statusText, { color: '#fff', fontFamily: fontFamily.semiBold }]}>
-                {insight.label}
-              </Text>
-            </View>
-            {seed.date_purchased ? (
-              <Text style={[styles.statusSubtitle, { color: colors.textSecondary, fontFamily: fontFamily.medium }]}>
-                Purchased {new Date(seed.date_purchased).toLocaleDateString()}
-              </Text>
-            ) : null}
-          </View>
-
-          <ScrollView
-            style={[styles.descriptionScroll, { backgroundColor: colors.surface, borderRadius: radius.sm }]}
-            contentContainerStyle={styles.descriptionContent}
-            showsVerticalScrollIndicator
-            nestedScrollEnabled
-            scrollEventThrottle={16}
-            bounces
-            alwaysBounceVertical={false}
+        <Pressable
+          onPress={onPress}
+          accessibilityRole="button"
+          accessibilityLabel={`View ${seed.seed_name} details, ${seed.type}, ${quantity}`}
+          style={[styles.content, { height: 48 + 110 * Math.max(fontScale, 1) }]}
+        >
+          <Text
+            numberOfLines={2}
+            style={[styles.seedName, { color: colors.text, height: 48 * Math.max(fontScale, 1) }]}
           >
-            <Text style={[styles.descriptionText, { color: colors.textSecondary, fontFamily: fontFamily.regular }]}>
-              {seed.description || 'No description available.'}
-            </Text>
-          </ScrollView>
-        </View>
-
-        <View style={styles.bottom}>
-          <View style={[styles.detailStrip, { backgroundColor: colors.surface }]}>
-            <View style={styles.detailRow}>
-              <View style={styles.detailLeft}>
-                <Tally4 size={14} color={colors.textSecondary} />
-                <Text style={[styles.detailLabel, { color: colors.textSecondary, fontFamily: fontFamily.medium }]}>
-                  Quantity
-                </Text>
-              </View>
-              <Text style={[styles.detailValue, { color: colors.text, fontFamily: fontFamily.semiBold }]}>
-                {getSeedQuantityLabel(seed.quantity, seed.quantity_unit)}
-              </Text>
-            </View>
-
-            <View style={styles.detailRow}>
-              <View style={styles.detailLeft}>
-                <Leaf size={14} color={colors.textSecondary} />
-                <Text style={[styles.detailLabel, { color: colors.textSecondary, fontFamily: fontFamily.medium }]}>
-                  Source
-                </Text>
-              </View>
-              <Text style={[styles.detailValue, { color: colors.text, fontFamily: fontFamily.semiBold }]} numberOfLines={1}>
-                {sourceValue}
-              </Text>
-            </View>
-
-            <View style={styles.seasonRow}>
-              <View style={[styles.seasonTag, { backgroundColor: colors.success }]}>
-                <Text style={[styles.seasonText, { color: '#fff', fontFamily: fontFamily.semiBold }]}>
-                  Plant: {seed.planting_season}
-                </Text>
-              </View>
-              <View style={[styles.seasonTag, { backgroundColor: colors.warning }]}>
-                <Text style={[styles.seasonText, { color: '#fff', fontFamily: fontFamily.semiBold }]}>
-                  Harvest: {seed.harvest_season}
-                </Text>
-              </View>
-            </View>
-          </View>
-
-          {Platform.OS === 'web' && onEdit && onDelete && (
-            <View style={[styles.webActions, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <Text style={[styles.webHint, { color: colors.textSecondary, fontFamily: fontFamily.regular }]}>
-                Click to view details · Double-click for calendar · Swipe or use buttons below
-              </Text>
-              <View style={styles.webButtonRow}>
-                <Pressable style={[styles.webBtn, { backgroundColor: colors.warning }]} onPress={onEdit}>
-                  <Edit3 size={15} color="#fff" />
-                  <Text style={[styles.webBtnText, { fontFamily: fontFamily.medium }]}>Edit</Text>
-                </Pressable>
-                <Pressable
-                  style={[styles.webBtn, { backgroundColor: colors.error, opacity: isDeleting ? 0.6 : 1 }]}
-                  onPress={onDelete}
-                  disabled={isDeleting}
-                >
-                  {isDeleting ? (
-                    <ActivityIndicator size="small" color="#fff" />
-                  ) : (
-                    <Trash2 size={15} color="#fff" />
-                  )}
-                  <Text style={[styles.webBtnText, { fontFamily: fontFamily.medium }]}>Delete</Text>
-                </Pressable>
-              </View>
-            </View>
-          )}
-        </View>
-
-        {Platform.OS !== 'web' && !isTablet && (
-          <ChevronRight size={24} color={colors.textSecondary} style={styles.chevron} />
-        )}
-      </Pressable>
-
+            {seed.seed_name}
+          </Text>
+          <Text numberOfLines={1} style={[styles.meta, { color: colors.textSecondary }]}>{seed.type}</Text>
+          <Text numberOfLines={1} style={[styles.meta, { color: colors.textSecondary }]}>{quantity}</Text>
+          <Text numberOfLines={1} style={[styles.detailsLink, { color: colors.primary }]}>View seed details</Text>
+        </Pressable>
+      </View>
       <SeedImageCarousel
         images={seedImageUris}
         visible={isCarouselVisible}
@@ -299,19 +118,18 @@ export function SeedCard({
 const styles = StyleSheet.create({
   card: {
     borderRadius: radius.lg,
-    marginBottom: spacing.md,
+    borderWidth: 1,
     overflow: 'hidden',
-    height: 680,
     ...shadows.md,
   },
   imageContainer: {
     width: '100%',
-    height: 200,
+    height: 160,
     position: 'relative',
   },
   seedImage: {
     width: '100%',
-    height: 200,
+    height: '100%',
   },
   imageBadge: {
     position: 'absolute',
@@ -320,150 +138,30 @@ const styles = StyleSheet.create({
     borderRadius: radius.full,
     paddingVertical: spacing.xs,
     paddingHorizontal: spacing.sm,
+    backgroundColor: 'rgba(0,0,0,0.58)',
   },
   imageBadgeText: {
     fontSize: fontSize.xs,
+    fontFamily: fontFamily.medium,
+    color: '#fff',
   },
   content: {
     padding: spacing.md,
-    flex: 1,
-  },
-  nameRow: {
-    flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    marginBottom: spacing.md,
-    flexWrap: 'wrap',
   },
   seedName: {
     fontSize: fontSize.lg,
-    flex: 1,
-    flexWrap: 'wrap',
-    marginRight: spacing.sm,
+    lineHeight: 24,
+    fontFamily: fontFamily.bold,
   },
-  typeBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    borderRadius: radius.full,
-    paddingVertical: spacing.xs,
-    paddingHorizontal: spacing.sm,
-    alignSelf: 'flex-start',
-  },
-  typeText: {
+  meta: {
     fontSize: fontSize.sm,
+    lineHeight: 20,
+    fontFamily: fontFamily.regular,
   },
-  statusStrip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
-    marginBottom: spacing.sm,
-    paddingHorizontal: spacing.xs,
-    paddingVertical: spacing.xs,
-    borderRadius: radius.sm,
-  },
-  statusBadge: {
-    borderRadius: radius.full,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs,
-  },
-  statusText: {
-    fontSize: fontSize.xs,
-  },
-  statusSubtitle: {
-    fontSize: fontSize.xs,
-    flexShrink: 1,
-  },
-  descriptionScroll: {
-    flex: 1,
-    maxHeight: 200,
-    minHeight: 180,
-  },
-  descriptionContent: {
-    padding: spacing.sm,
-    minHeight: 200,
-  },
-  descriptionText: {
-    fontSize: fontSize.md,
-    lineHeight: fontSize.md * 1.4,
-  },
-  bottom: {
-    marginTop: spacing.md,
-  },
-  detailStrip: {
-    margin: spacing.sm,
-    marginTop: spacing.md,
-    padding: spacing.md,
-    borderRadius: radius.md,
-    gap: spacing.sm,
-  },
-  detailRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
-  },
-  detailLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    minWidth: 110,
-  },
-  detailLabel: {
+  detailsLink: {
     fontSize: fontSize.sm,
-  },
-  detailValue: {
-    fontSize: fontSize.sm,
-    flex: 1,
-    textAlign: 'right',
-  },
-  seasonRow: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-    marginTop: spacing.xs,
-  },
-  seasonTag: {
-    flex: 1,
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.md,
-    borderRadius: radius.sm,
-    alignItems: 'center',
-  },
-  seasonText: {
-    fontSize: fontSize.xs,
-  },
-  webActions: {
-    margin: spacing.sm,
-    padding: spacing.sm,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    minWidth: 400,
-    alignSelf: 'center',
-  },
-  webHint: {
-    fontSize: fontSize.xs,
-    textAlign: 'center',
-    marginBottom: spacing.sm,
-  },
-  webButtonRow: {
-    flexDirection: 'row',
-    gap: spacing.md,
-    justifyContent: 'center',
-  },
-  webBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.md,
-    borderRadius: radius.md,
-  },
-  webBtnText: {
-    color: '#fff',
-    fontSize: fontSize.sm,
-  },
-  chevron: {
-    marginLeft: 'auto',
+    lineHeight: 20,
+    fontFamily: fontFamily.semiBold,
   },
 });

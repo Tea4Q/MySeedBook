@@ -11,16 +11,16 @@ import {
 import { useTheme } from '@/lib/theme';
 import React from 'react';
 import {
-  Animated,
-  Easing,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
   useWindowDimensions,
   View,
-  type ViewStyle,
+  type GestureResponderEvent,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import type { BottomTabBarButtonProps } from '@react-navigation/bottom-tabs';
 
 
 // import { Slot } from 'expo-router';
@@ -33,141 +33,70 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 // }
 // export { RootLayout as default };
 
-type AnimatedTabButtonProps = {
-  label: string;
-  icon: React.ComponentType<{ size?: number; color?: string }>;
-  activeTintColor: string;
-  inactiveTintColor: string;
-  selected: boolean;
-  onPress?: () => void;
-  onLongPress?: () => void;
-  accessibilityLabel?: string;
-};
+type TabIcon = React.ComponentType<{ size?: number; color?: string }>;
 
-function AnimatedTabButton({
+function TabButton({
   label,
   icon: Icon,
-  activeTintColor,
-  inactiveTintColor,
-  selected,
+  href,
+  role,
+  testID,
   onPress,
   onLongPress,
-  accessibilityLabel,
-}: AnimatedTabButtonProps) {
-  const [isHovered, setIsHovered] = React.useState(false);
-  const [isPressed, setIsPressed] = React.useState(false);
-  const progress = React.useRef(new Animated.Value(selected ? 1 : 0)).current;
+  'aria-selected': ariaSelected,
+  'aria-label': ariaLabel,
+}: BottomTabBarButtonProps & { label: string; icon: TabIcon }) {
+  const { colors } = useTheme();
+  const selected = Boolean(ariaSelected);
+  const tintColor = selected ? colors.tabBarActive : colors.tabBarInactive;
 
-  const shouldExpand = selected || isHovered || isPressed;
-
-  React.useEffect(() => {
-    Animated.timing(progress, {
-      toValue: shouldExpand ? 1 : 0,
-      duration: shouldExpand ? 220 : 180,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: false,
-    }).start();
-  }, [progress, shouldExpand]);
-
-  const tintColor = selected ? activeTintColor : inactiveTintColor;
-  const containerWidth = progress.interpolate({
-    inputRange: [0, 1],
-    outputRange: [44, 132],
-  });
-  const labelOpacity = progress.interpolate({
-    inputRange: [0, 0.45, 1],
-    outputRange: [0, 0.2, 1],
-  });
-  const labelTranslate = progress.interpolate({
-    inputRange: [0, 1],
-    outputRange: [-8, 0],
-  });
+  const handlePress = (event: GestureResponderEvent) => {
+    if (Platform.OS === 'web' && href) {
+      const click = event as unknown as Partial<MouseEvent>;
+      // Let the browser open the link in a new tab or window.
+      if (click.metaKey || click.ctrlKey || click.shiftKey || click.altKey || (click.button ?? 0) !== 0) return;
+      click.preventDefault?.();
+    }
+    onPress?.(event);
+  };
 
   return (
     <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ selected }}
-      accessibilityLabel={accessibilityLabel ?? label}
-      onPress={onPress}
+      {...(Platform.OS === 'web' && href ? { href } : null)}
+      role={role ?? 'tab'}
+      aria-selected={selected}
+      aria-label={ariaLabel ?? label}
+      testID={testID}
+      onPress={handlePress}
       onLongPress={onLongPress}
-      onHoverIn={() => setIsHovered(true)}
-      onHoverOut={() => setIsHovered(false)}
-      onPressIn={() => setIsPressed(true)}
-      onPressOut={() => setIsPressed(false)}
       style={styles.buttonPressable}
     >
-      <Animated.View
+      <View
         style={[
-          styles.animatedContainer,
-          {
-            width: containerWidth,
-            backgroundColor: selected
-              ? `${activeTintColor}22`
-              : 'transparent',
-            borderColor: selected ? `${activeTintColor}66` : 'transparent',
-          } as ViewStyle,
+          styles.tabContent,
+          selected && {
+            backgroundColor: `${colors.tabBarActive}22`,
+            borderColor: `${colors.tabBarActive}66`,
+          },
         ]}
       >
-        <View style={styles.iconWrap}>
-          <Icon size={22} color={tintColor} />
-        </View>
-
-        <Animated.View
-          style={[
-            styles.labelWrap,
-            {
-              opacity: labelOpacity,
-              transform: [{ translateX: labelTranslate }],
-            },
-          ]}
+        <Icon size={22} color={tintColor} />
+        <Text
+          style={[styles.labelText, { color: tintColor }]}
+          numberOfLines={1}
+          maxFontSizeMultiplier={1.2}
         >
-          <Text style={[styles.labelText, { color: tintColor }]} numberOfLines={1}>
-            {label}
-          </Text>
-        </Animated.View>
-      </Animated.View>
+          {label}
+        </Text>
+      </View>
     </Pressable>
   );
 }
 
-type TabButtonFactoryProps = {
-  label: string;
-  icon: React.ComponentType<{ size?: number; color?: string }>;
-  activeTintColor: string;
-  inactiveTintColor: string;
-};
-
-function createAnimatedTabButton({
-  label,
-  icon,
-  activeTintColor,
-  inactiveTintColor,
-}: TabButtonFactoryProps) {
-  return function TabButton({
-    onPress,
-    onLongPress,
-    accessibilityState,
-    accessibilityLabel,
-  }: {
-    onPress?: () => void;
-    onLongPress?: () => void;
-    accessibilityState?: { selected?: boolean };
-    accessibilityLabel?: string;
-  }) {
-    return (
-      <AnimatedTabButton
-        label={label}
-        icon={icon}
-        activeTintColor={activeTintColor}
-        inactiveTintColor={inactiveTintColor}
-        selected={Boolean(accessibilityState?.selected)}
-        onPress={onPress}
-        onLongPress={onLongPress}
-        accessibilityLabel={accessibilityLabel}
-      />
-    );
+const tabButton = (label: string, icon: TabIcon) =>
+  function renderTabButton(props: BottomTabBarButtonProps) {
+    return <TabButton {...props} label={label} icon={icon} />;
   };
-}
 
 export default function TabLayout() {
   const { colors } = useTheme();
@@ -193,7 +122,7 @@ export default function TabLayout() {
           fontSize: 18,
         },
         tabBarStyle: {
-          backgroundColor: `${colors.tabBarBackground}E6`,
+          backgroundColor: colors.tabBarBackground,
           borderTopWidth: 0,
           borderTopColor: colors.tabBarActive,
           height: tabBarHeight,
@@ -214,72 +143,42 @@ export default function TabLayout() {
         name="index"
         options={{
           title: 'My Seed Inventory',
-          tabBarButton: createAnimatedTabButton({
-            label: 'Seeds',
-            icon: Seed,
-            activeTintColor: colors.tabBarActive,
-            inactiveTintColor: colors.tabBarInactive,
-          }),
+          tabBarButton: tabButton('Seeds', Seed),
         }}
       />
       <Tabs.Screen
         name="calendar"
         options={{
           title: 'Planting Calendar',
-          tabBarButton: createAnimatedTabButton({
-            label: 'Calendar',
-            icon: Calendar,
-            activeTintColor: colors.tabBarActive,
-            inactiveTintColor: colors.tabBarInactive,
-          }),
+          tabBarButton: tabButton('Calendar', Calendar),
         }}
       />
       <Tabs.Screen
         name="weather"
         options={{
           title: 'Weather & Garden',
-          tabBarButton: createAnimatedTabButton({
-            label: 'Weather',
-            icon: CloudRain,
-            activeTintColor: colors.tabBarActive,
-            inactiveTintColor: colors.tabBarInactive,
-          }),
+          tabBarButton: tabButton('Weather', CloudRain),
         }}
       />
       <Tabs.Screen
         name="ai"
         options={{
           title: 'AI Assistant',
-          tabBarButton: createAnimatedTabButton({
-            label: 'AI',
-            icon: Brain,
-            activeTintColor: colors.tabBarActive,
-            inactiveTintColor: colors.tabBarInactive,
-          }),
+          tabBarButton: tabButton('AI', Brain),
         }}
       />
       <Tabs.Screen
         name="manage-suppliers"
         options={{
           title: 'Manage Suppliers',
-          tabBarButton: createAnimatedTabButton({
-            label: 'Suppliers',
-            icon: Users,
-            activeTintColor: colors.tabBarActive,
-            inactiveTintColor: colors.tabBarInactive,
-          }),
+          tabBarButton: tabButton('Suppliers', Users),
         }}
       />
       <Tabs.Screen
         name="settings"
         options={{
           title: 'App Settings',
-          tabBarButton: createAnimatedTabButton({
-            label: 'Settings',
-            icon: Settings,
-            activeTintColor: colors.tabBarActive,
-            inactiveTintColor: colors.tabBarInactive,
-          }),
+          tabBarButton: tabButton('Settings', Settings),
         }}
       />
       <Tabs.Screen
@@ -297,30 +196,24 @@ export default function TabLayout() {
 const styles = StyleSheet.create({
   buttonPressable: {
     flex: 1,
+    alignSelf: 'stretch',
     alignItems: 'center',
     justifyContent: 'center',
+    minWidth: 0,
   },
-  animatedContainer: {
-    height: 42,
-    borderRadius: 21,
+  tabContent: {
+    alignSelf: 'stretch',
+    minHeight: 44,
+    marginHorizontal: 2,
+    borderRadius: 12,
     borderWidth: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    overflow: 'hidden',
-  },
-  iconWrap: {
-    width: 42,
-    height: 42,
+    borderColor: 'transparent',
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  labelWrap: {
-    flex: 1,
-    justifyContent: 'center',
-    paddingRight: 14,
   },
   labelText: {
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '700',
+    marginTop: 2,
   },
 });

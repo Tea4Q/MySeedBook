@@ -8,7 +8,6 @@ import {
   Pressable,
   TextInput,
   RefreshControl,
-  Alert,
   ScrollView,
   Platform,
 } from 'react-native';
@@ -35,8 +34,13 @@ import {
 } from '@/lib/services/plantingIntelligence';
 
 export default function InventoryScreen() {
-  const { session, isGuest, refreshGuestUsage } = useAuth();
-  const { isPremium, isLoading: isSubscriptionLoading } = useGlobalSubscription();
+  const { session, isGuest } = useAuth();
+  const {
+    isPremium,
+    isLoading: isSubscriptionLoading,
+    subscriptionVerificationError,
+    refresh: refreshSubscription,
+  } = useGlobalSubscription();
   const { checkAndPromptForLimit } = useGuestLimits();
   const { colors } = useTheme();
   const responsive = useResponsive();
@@ -49,9 +53,10 @@ export default function InventoryScreen() {
   const [error, setError] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [refreshing, setRefreshing] = useState(false);
-  const [highlightedSeedId, setHighlightedSeedId] = useState<string | null>(null);
-  const [deletingSeedId, setDeletingSeedId] = useState<string | null>(null);
   const [showPremiumModal, setShowPremiumModal] = useState(false);
+  const [addSeedError, setAddSeedError] = useState<'checking' | 'verification' | 'count' | null>(null);
+  const [refreshingAccess, setRefreshingAccess] = useState(false);
+  const isMultiColumn = responsive.screenWidth >= 700;
 
   const isMounted = useRef(true);
 
@@ -172,13 +177,6 @@ export default function InventoryScreen() {
   );
 
   useEffect(() => {
-    if (highlightedSeedId && seeds.length > 0) {
-      const clearHighlight = setTimeout(() => setHighlightedSeedId(null), 3000);
-      return () => clearTimeout(clearHighlight);
-    }
-  }, [highlightedSeedId, seeds.length]);
-
-  useEffect(() => {
     const debounceTimer = setTimeout(() => {
       loadSeeds();
     }, 300);
@@ -191,108 +189,61 @@ export default function InventoryScreen() {
     loadSeeds(true);
   }, [loadSeeds]);
 
+  useEffect(() => {
+    if (!isSubscriptionLoading) {
+      setAddSeedError((previous) => {
+        if (previous === 'checking') return subscriptionVerificationError ? 'verification' : null;
+        if (previous === 'verification' && !subscriptionVerificationError) return null;
+        return previous;
+      });
+    }
+  }, [isSubscriptionLoading, subscriptionVerificationError]);
+
+  const retrySubscriptionAccess = useCallback(async () => {
+    setRefreshingAccess(true);
+    try {
+      await refreshSubscription();
+    } catch (error) {
+      console.error('Unable to refresh subscription access:', error);
+      setAddSeedError('verification');
+    } finally {
+      setRefreshingAccess(false);
+    }
+  }, [refreshSubscription]);
+
   const handleAddSeed = useCallback(async () => {
+    setAddSeedError(null);
     if (isGuest) {
       const canProceed = await checkAndPromptForLimit('seed');
       if (!canProceed) return;
     }
 
-    if (!isGuest && session?.user && !isPremium) {
-      const { count } = await supabase
+    const webAccessUncertain = Platform.OS === 'web' && (isSubscriptionLoading || subscriptionVerificationError);
+    if (!isGuest && session?.user && (!isPremium || webAccessUncertain)) {
+      const { count, error: countError } = await supabase
         .from('seeds')
         .select('*', { count: 'exact', head: true })
         .eq('user_id', session.user.id)
         .is('deleted_at', null);
-      if ((count ?? 0) >= FREE_LIMITS.seeds) {
-        setShowPremiumModal(true);
+      if (countError || count === null) {
+        console.error('Unable to check seed inventory limit:', countError);
+        setAddSeedError('count');
         return;
+      }
+      if (count >= FREE_LIMITS.seeds) {
+        if (webAccessUncertain) {
+          setAddSeedError(isSubscriptionLoading ? 'checking' : 'verification');
+          return;
+        }
+        if (!isPremium) {
+          setShowPremiumModal(true);
+          return;
+        }
       }
     }
 
     router.push('/add-seed');
-  }, [checkAndPromptForLimit, isGuest, isPremium, router, session?.user]);
-
-  const handleEdit = useCallback(
-    (seed: Seed) => {
-      if (isGuest && seed.id.startsWith('sample-')) {
-        Alert.alert('Demo Seed', 'Sample seeds cannot be edited. Add your own seeds to edit them.');
-        return;
-      }
-
-      setHighlightedSeedId(seed.id);
-      router.push({
-        pathname: '/add-seed',
-        params: { id: seed.id, returnTo: '/(tabs)/' },
-      });
-    },
-    [isGuest, router]
-  );
-
-  const handleDelete = useCallback(
-    async (seedId: string) => {
-      setDeletingSeedId(seedId);
-      try {
-        if (isGuest) {
-          if (!seedId.startsWith('sample-')) {
-            await guestDataManager.deleteDemoSeed(seedId);
-            if (isMounted.current) {
-              setSeeds((prev) => prev.filter((seed) => seed.id !== seedId));
-              await refreshGuestUsage();
-            }
-          }
-          return;
-        }
-
-        const deletedAt = new Date().toISOString();
-        const { error: updateError } = await (supabase.from('seeds') as any)
-          .update({ deleted_at: deletedAt })
-          .eq('id', seedId);
-        if (updateError) throw updateError;
-
-        if (isMounted.current) {
-          setSeeds((prev) => prev.filter((seed) => seed.id !== seedId));
-          Alert.alert('Success', 'Seed deleted successfully.');
-        }
-      } catch (e: any) {
-        console.error('Error deleting seed:', e);
-        if (isMounted.current) {
-          Alert.alert('Error', e.message || 'Failed to delete seed. Please try again.');
-        }
-      } finally {
-        if (isMounted.current) setDeletingSeedId(null);
-      }
-    },
-    [isGuest, refreshGuestUsage]
-  );
-
-  const confirmDelete = useCallback(
-    (seedId: string) => {
-      if (isGuest && seedId.startsWith('sample-')) {
-        Alert.alert('Demo Seed', 'Sample seeds cannot be deleted. Only seeds you added can be removed.');
-        return;
-      }
-
-      if (Platform.OS === 'web') {
-        if (
-          typeof window !== 'undefined' &&
-          window.confirm('Are you sure you want to delete this seed? This action cannot be undone.')
-        ) {
-          handleDelete(seedId);
-        }
-        return;
-      }
-
-      Alert.alert(
-        'Delete Seed',
-        'Are you sure you want to delete this seed? This action cannot be undone.',
-        [
-          { text: 'Cancel', style: 'cancel' },
-          { text: 'Delete', style: 'destructive', onPress: () => handleDelete(seedId) },
-        ]
-      );
-    },
-    [handleDelete, isGuest]
-  );
+  }, [checkAndPromptForLimit, isGuest, isPremium, isSubscriptionLoading, router, session?.user, subscriptionVerificationError]);
 
   const openSeedDetail = useCallback(
     (seed: Seed) => {
@@ -341,24 +292,19 @@ export default function InventoryScreen() {
   }, []);
 
   const seedCards = (
-    <View style={[styles.seedGrid, Platform.OS === 'web' ? styles.seedGridWeb : styles.seedGridMobile]}>
+    <View style={[styles.seedGrid,
+      isMultiColumn ? styles.seedGridWeb : styles.seedGridMobile,]}>
       {seeds.map((seed) => (
         <View
           key={seed.id}
           style={[
             styles.seedCardWrap,
-            Platform.OS === 'web' ? styles.seedCardWrapWeb : styles.seedCardWrapMobile,
+            isMultiColumn ? styles.seedCardWrapWeb : styles.seedCardWrapMobile,
           ]}
         >
           <SeedCard
             seed={seed}
             onPress={() => openSeedDetail(seed)}
-            onEdit={() => handleEdit(seed)}
-            onDelete={() => confirmDelete(seed.id)}
-            isHighlighted={seed.id === highlightedSeedId}
-            isDeleting={deletingSeedId === seed.id}
-            cardWidth={Platform.OS === 'web' ? undefined : responsive.cardWidth}
-            isTablet={responsive.isTablet}
           />
         </View>
       ))}
@@ -377,16 +323,6 @@ export default function InventoryScreen() {
   const content = (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <GuestStatusBanner />
-
-      <Pressable
-        onPress={handleAddSeed}
-        style={[
-          styles.floatingAddButton,
-          { backgroundColor: colors.primary, bottom: 24 + insets.bottom },
-        ]}
-      >
-        <PlusCircle size={24} color={colors.warning} />
-      </Pressable>
 
       <View
         style={[
@@ -538,26 +474,78 @@ export default function InventoryScreen() {
         </View>
       </View>
 
-      <PremiumModal visible={showPremiumModal} onClose={() => setShowPremiumModal(false)} />
+      <PremiumModal visible={showPremiumModal} feature="Seed inventory limit" onClose={() => setShowPremiumModal(false)} />
     </View>
   );
 
-  return Platform.OS === 'web' ? (
-    <ScrollView
-      style={styles.webScroll}
-      contentContainerStyle={styles.webScrollContent}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[colors.primary]} tintColor={colors.primary} />}
-    >
-      {content}
-    </ScrollView>
-  ) : (
-    content
+  return (
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <ScrollView
+        style={styles.webScroll}
+        contentContainerStyle={styles.webScrollContent}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[colors.primary]} tintColor={colors.primary} />}
+      >
+        {content}
+      </ScrollView>
+      {addSeedError && (
+        <View style={[styles.addSeedNotice, { backgroundColor: colors.surface, borderColor: colors.border, bottom: 96 + insets.bottom }]}>
+          <Text accessibilityRole="alert" style={[styles.addSeedNoticeText, { color: colors.text }]}>
+            {addSeedError === 'checking' ? 'Checking subscription access. Please try again shortly.'
+              : addSeedError === 'verification' ? 'Unable to verify subscription access. Check your connection and retry.'
+              : 'Unable to check your seed limit. Check your connection and try again.'}
+          </Text>
+          {addSeedError === 'verification' && (
+            <Pressable
+              onPress={() => void retrySubscriptionAccess()}
+              disabled={refreshingAccess}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: refreshingAccess, busy: refreshingAccess }}
+              style={[styles.addSeedRetry, { borderColor: colors.primary }]}
+            >
+              <Text style={{ color: colors.primary }}>{refreshingAccess ? 'Checking…' : 'Retry access'}</Text>
+            </Pressable>
+          )}
+        </View>
+      )}
+      <Pressable
+        onPress={handleAddSeed}
+        accessibilityRole="button"
+        accessibilityLabel="Add seed"
+        style={[
+          styles.floatingAddButton,
+          { backgroundColor: colors.primary, bottom: 24 + insets.bottom },
+        ]}
+      >
+        <PlusCircle size={24} color={colors.primaryText} />
+      </Pressable>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+  },
+  addSeedNotice: {
+    position: 'absolute',
+    left: 16,
+    right: 16,
+    zIndex: 9,
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  addSeedNoticeText: {
+    flex: 1,
+    fontSize: 13,
+  },
+  addSeedRetry: {
+    borderWidth: 1,
+    borderRadius: 8,
+    padding: 10,
   },
   webScroll: {
     flex: 1,

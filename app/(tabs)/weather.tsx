@@ -24,6 +24,10 @@ import {
   WeatherForecast,
   GardeningConditions,
 } from '../../types/weather';
+import { minTouchTarget, screenMaxWidth, spacing } from '@/lib/tokens';
+
+// Wider than screenMaxWidth so tablets and web can show every forecast day in one row.
+const contentMaxWidth = 900;
 
 export default function WeatherScreen() {
   const { checkFeature } = usePremiumFeature();
@@ -152,7 +156,10 @@ export default function WeatherScreen() {
   // Show premium upgrade screen if user doesn't have weather integration
   if (showPremiumModal) {
     return (
-      <View style={[styles.premiumContainer, { backgroundColor: colors.background }]}>
+      <ScrollView
+        style={[styles.container, { backgroundColor: colors.background }]}
+        contentContainerStyle={styles.premiumContainer}
+      >
         <FontAwesome5 name="cloud-sun" size={80} color={colors.primary} style={styles.premiumIcon} />
         <Text style={[styles.premiumTitle, { color: colors.text }]}>Weather Integration</Text>
         <Text style={[styles.premiumDescription, { color: colors.textSecondary }]}>
@@ -165,7 +172,7 @@ export default function WeatherScreen() {
           </View>
           <View style={styles.featureItem}>
             <FontAwesome5 name="calendar-alt" size={20} color={colors.primary} />
-            <Text style={[styles.featureText, { color: colors.text }]}>7-day detailed forecast</Text>
+            <Text style={[styles.featureText, { color: colors.text }]}>Multi-day forecast</Text>
           </View>
           <View style={styles.featureItem}>
             <FontAwesome5 name="seedling" size={20} color={colors.primary} />
@@ -188,7 +195,7 @@ export default function WeatherScreen() {
           onClose={() => setShowUpgradeModal(false)}
           feature="Weather Integration"
         />
-      </View>
+      </ScrollView>
     );
   }
 
@@ -218,6 +225,7 @@ export default function WeatherScreen() {
     <>
       <ScrollView 
         style={[styles.container, { backgroundColor: colors.background }]}
+        contentContainerStyle={styles.content}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -228,13 +236,16 @@ export default function WeatherScreen() {
         }
       >
         <View style={styles.header}>
-          <View style={styles.locationContainer}>
-            <TouchableOpacity onPress={handleLocationPress} style={styles.locationButton}>
-              <FontAwesome5 name="map-marker-alt" size={16} color={colors.primary} />
-              <Text style={[styles.locationText, { color: colors.text }]}>{locationName}</Text>
-              <FontAwesome5 name="chevron-right" size={12} color={colors.textSecondary} />
-            </TouchableOpacity>
-          </View>
+          <TouchableOpacity
+            onPress={handleLocationPress}
+            style={styles.locationButton}
+            accessibilityRole="button"
+            accessibilityLabel={`Change weather location, currently ${locationName}`}
+          >
+            <FontAwesome5 name="map-marker-alt" size={16} color={colors.primary} />
+            <Text style={[styles.locationText, { color: colors.text }]}>{locationName}</Text>
+            <FontAwesome5 name="chevron-right" size={12} color={colors.textSecondary} />
+          </TouchableOpacity>
           
           <Text style={[styles.lastUpdated, { color: colors.textSecondary }]}>
             Last updated: {currentWeather ? new Date(currentWeather.timestamp).toLocaleTimeString() : '--:--'}
@@ -249,8 +260,8 @@ export default function WeatherScreen() {
 
         {gardeningConditions && (
           <GardeningConditionsCard 
+            section="summary"
             conditions={gardeningConditions}
-            onRecommendationPress={handleRecommendationPress}
           />
         )}
 
@@ -258,6 +269,14 @@ export default function WeatherScreen() {
           <WeatherForecastCard 
             forecast={forecast}
             showTitle={true}
+          />
+        )}
+
+        {gardeningConditions && (
+          <GardeningConditionsCard
+            section="tips"
+            conditions={gardeningConditions}
+            onRecommendationPress={handleRecommendationPress}
           />
         )}
 
@@ -319,17 +338,20 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '600',
   },
-  header: {
-    padding: 16,
-    paddingBottom: 0,
+  content: {
+    width: '100%',
+    maxWidth: contentMaxWidth,
+    alignSelf: 'center',
+    padding: spacing.md,
   },
-  locationContainer: {
-    marginBottom: 8,
+  header: {
+    marginBottom: spacing.md,
   },
   locationButton: {
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'flex-start',
+    minHeight: minTouchTarget,
   },
   locationText: {
     fontSize: 18,
@@ -358,7 +380,10 @@ const styles = StyleSheet.create({
   },
   // Premium upgrade styles
   premiumContainer: {
-    flex: 1,
+    flexGrow: 1,
+    width: '100%',
+    maxWidth: screenMaxWidth,
+    alignSelf: 'center',
     justifyContent: 'center',
     alignItems: 'center',
     padding: 24,
