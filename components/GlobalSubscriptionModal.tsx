@@ -304,7 +304,9 @@ export default function GlobalSubscriptionModal({
 
   if (Platform.OS === 'web') {
     const seedLimit = feature === 'Seed inventory limit';
-    const webHasAccess = seedLimit ? tier !== 'free' : tier === 'voice';
+    const supplierLimit = feature === 'Supplier limit';
+    const inventoryLimit = seedLimit || supplierLimit;
+    const webHasAccess = inventoryLimit ? tier !== 'free' : tier === 'voice';
 
     return (
       <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
@@ -318,12 +320,16 @@ export default function GlobalSubscriptionModal({
               <View style={[styles.iconCircle, { backgroundColor: colors.primary }]}>
                 <Sprout size={26} color={colors.primaryText} />
               </View>
-              <Text style={[styles.heroTitle, { color: colors.text }]}>{seedLimit ? 'Seed inventory limit' : 'AI & Voice Access'}</Text>
+              <Text style={[styles.heroTitle, { color: colors.text }]}>
+                {seedLimit ? 'Seed inventory limit' : supplierLimit ? 'Supplier limit' : 'AI & Voice Access'}
+              </Text>
               <Text style={[styles.heroSub, { color: textSecondary }]}> 
                 {webHasAccess
-                  ? seedLimit ? 'Your subscription access is active.' : 'AI & Voice access is active.'
+                  ? inventoryLimit ? 'Your subscription access is active.' : 'AI & Voice access is active.'
                   : seedLimit
                     ? 'The free plan includes 10 seeds. Essential and Voice & AI include unlimited seeds.'
+                    : supplierLimit
+                      ? 'The free plan includes 3 suppliers. Essential and Voice & AI include unlimited suppliers.'
                     : 'AI & Voice access must be purchased in the MySeedBook iOS or Android app. After purchasing, sign in here with the same MySeedBook account.'}
               </Text>
             </View>
@@ -339,7 +345,7 @@ export default function GlobalSubscriptionModal({
                   <View style={styles.featureRow}>
                     <Check size={16} color={colors.primary} />
                     <Text style={[styles.featureText, { color: textSecondary }]}>
-                      {seedLimit ? 'Purchase Essential or Voice & AI in the iOS or Android app.' : 'Purchase AI & Voice in the iOS or Android app.'}
+                      {inventoryLimit ? 'Purchase Essential or Voice & AI in the iOS or Android app.' : 'Purchase AI & Voice in the iOS or Android app.'}
                     </Text>
                   </View>
                   <View style={styles.featureRow}>

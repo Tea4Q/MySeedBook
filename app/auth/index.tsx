@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -38,6 +38,11 @@ export default function AuthScreen() {
   const [resendSent, setResendSent] = useState(false);
   const [confirmResendSent, setConfirmResendSent] = useState(false);
   const [confirmResendCooldown, setConfirmResendCooldown] = useState(0);
+
+  const loginPasswordRef = useRef<TextInput>(null);
+  const signupEmailRef = useRef<TextInput>(null);
+  const signupPasswordRef = useRef<TextInput>(null);
+  const confirmPasswordRef = useRef<TextInput>(null);
 
   // Animation values with useMemo to prevent re-creation
   const fadeAnim = useMemo(() => new Animated.Value(0), []);
@@ -388,6 +393,7 @@ export default function AuthScreen() {
                     </Text>
                   ) : (
                     <Pressable
+                      accessibilityRole="button"
                       style={[styles.resendButton, (confirmResendCooldown > 0 || isLoading) && styles.resendButtonDisabled]}
                       onPress={handleConfirmResend}
                       disabled={confirmResendCooldown > 0 || isLoading}
@@ -403,6 +409,7 @@ export default function AuthScreen() {
                   )}
 
                   <Pressable
+                    accessibilityRole="button"
                     style={styles.primaryButton}
                     onPress={() => { setShowEmailConfirmation(false); setIsLogin(true); }}
                   >
@@ -414,6 +421,8 @@ export default function AuthScreen() {
               {/* Tab Selector */}
               <View style={styles.tabContainer}>
                 <Pressable
+                  accessibilityRole="button"
+                  aria-selected={isLogin}
                   style={[styles.tab, isLogin && styles.activeTab]}
                   onPress={() => setIsLogin(true)}
                 >
@@ -422,6 +431,8 @@ export default function AuthScreen() {
                   </Text>
                 </Pressable>
                 <Pressable
+                  accessibilityRole="button"
+                  aria-selected={!isLogin}
                   style={[styles.tab, !isLogin && styles.activeTab]}
                   onPress={() => setIsLogin(false)}
                 >
@@ -455,6 +466,9 @@ export default function AuthScreen() {
                       keyboardType="email-address"
                       autoCapitalize="none"
                       editable={!isLoading}
+                      returnKeyType="next"
+                      blurOnSubmit={false}
+                      onSubmitEditing={() => loginPasswordRef.current?.focus()}
                     />
                   </View>
 
@@ -464,6 +478,7 @@ export default function AuthScreen() {
                       <Lock size={20} color="#7c9885" />
                     </View>
                     <TextInput
+                      ref={loginPasswordRef}
                       style={styles.input}
                       placeholder="Password"
                       placeholderTextColor="#7c9885"
@@ -471,8 +486,12 @@ export default function AuthScreen() {
                       onChangeText={setLoginPassword}
                       secureTextEntry={!showLoginPassword}
                       editable={!isLoading}
+                      returnKeyType="go"
+                      onSubmitEditing={handleSignIn}
                     />
                     <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={showLoginPassword ? 'Hide password' : 'Show password'}
                       style={styles.eyeIcon}
                       onPress={() => setShowLoginPassword(!showLoginPassword)}
                     >
@@ -486,6 +505,7 @@ export default function AuthScreen() {
 
                   {/* Sign In Button */}
                   <Pressable
+                    accessibilityRole="button"
                     style={[styles.primaryButton, isLoading && styles.disabledButton]}
                     onPress={handleSignIn}
                     disabled={isLoading}
@@ -498,13 +518,14 @@ export default function AuthScreen() {
                   </Pressable>
 
                   {/* Forgot Password */}
-                  <Pressable style={styles.forgotPassword} onPress={handleForgotPassword}>
+                  <Pressable accessibilityRole="button" style={styles.forgotPassword} onPress={handleForgotPassword}>
                     <Text style={styles.forgotPasswordText}>Forgot your password?</Text>
                   </Pressable>
 
                   {/* Resend confirmation email */}
                   {showResend && (
                     <Pressable
+                      accessibilityRole="button"
                       style={[styles.forgotPassword, { marginTop: 4 }]}
                       onPress={handleResendConfirmation}
                       disabled={isLoading}
@@ -536,6 +557,9 @@ export default function AuthScreen() {
                       value={userName}
                       onChangeText={setUserName}
                       editable={!isLoading}
+                      returnKeyType="next"
+                      blurOnSubmit={false}
+                      onSubmitEditing={() => signupEmailRef.current?.focus()}
                     />
                   </View>
 
@@ -545,6 +569,7 @@ export default function AuthScreen() {
                       <Mail size={20} color="#7c9885" />
                     </View>
                     <TextInput
+                      ref={signupEmailRef}
                       style={styles.input}
                       placeholder="Email address"
                       placeholderTextColor="#7c9885"
@@ -553,6 +578,9 @@ export default function AuthScreen() {
                       keyboardType="email-address"
                       autoCapitalize="none"
                       editable={!isLoading}
+                      returnKeyType="next"
+                      blurOnSubmit={false}
+                      onSubmitEditing={() => signupPasswordRef.current?.focus()}
                     />
                   </View>
 
@@ -562,6 +590,7 @@ export default function AuthScreen() {
                       <Lock size={20} color="#7c9885" />
                     </View>
                     <TextInput
+                      ref={signupPasswordRef}
                       style={styles.input}
                       placeholder="Password"
                       placeholderTextColor="#7c9885"
@@ -569,8 +598,13 @@ export default function AuthScreen() {
                       onChangeText={setSignupPassword}
                       secureTextEntry={!showSignupPassword}
                       editable={!isLoading}
+                      returnKeyType="next"
+                      blurOnSubmit={false}
+                      onSubmitEditing={() => confirmPasswordRef.current?.focus()}
                     />
                     <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={showSignupPassword ? 'Hide password' : 'Show password'}
                       style={styles.eyeIcon}
                       onPress={() => setShowSignupPassword(!showSignupPassword)}
                     >
@@ -588,6 +622,7 @@ export default function AuthScreen() {
                       <Lock size={20} color="#7c9885" />
                     </View>
                     <TextInput
+                      ref={confirmPasswordRef}
                       style={styles.input}
                       placeholder="Confirm password"
                       placeholderTextColor="#7c9885"
@@ -595,8 +630,12 @@ export default function AuthScreen() {
                       onChangeText={setConfirmPassword}
                       secureTextEntry={!showConfirmPassword}
                       editable={!isLoading}
+                      returnKeyType="go"
+                      onSubmitEditing={handleSignup}
                     />
                     <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={showConfirmPassword ? 'Hide password' : 'Show password'}
                       style={styles.eyeIcon}
                       onPress={() => setShowConfirmPassword(!showConfirmPassword)}
                     >
@@ -610,6 +649,7 @@ export default function AuthScreen() {
 
                   {/* Sign Up Button */}
                   <Pressable
+                    accessibilityRole="button"
                     style={[styles.primaryButton, isLoading && styles.disabledButton]}
                     onPress={handleSignup}
                     disabled={isLoading}
@@ -632,6 +672,7 @@ export default function AuthScreen() {
 
               {/* Guest Login Button */}
               <Pressable
+                accessibilityRole="button"
                 style={styles.guestButton}
                 onPress={handleGuestSignIn}
                 disabled={isLoading}

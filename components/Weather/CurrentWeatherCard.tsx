@@ -4,6 +4,7 @@ import { FontAwesome5 } from '@expo/vector-icons';
 import { WeatherMeteocon } from './MeteoconsFinal';
 import { CurrentWeather } from '../../types/weather';
 import { useTheme, ThemeColors } from '@/lib/theme';
+import { AppCard } from '@/components/ui/AppCard';
 
 interface CurrentWeatherCardProps {
   weather: CurrentWeather;
@@ -22,26 +23,11 @@ export const CurrentWeatherCard: React.FC<CurrentWeatherCardProps> = ({ weather,
     });
   };
 
-  const getTemperatureColor = (temp: number): string => {
-    if (temp <= 32) return '#4A90E2'; // Cold - Blue
-    if (temp <= 50) return '#7ED321'; // Cool - Green
-    if (temp <= 70) return '#F5A623'; // Mild - Orange
-    if (temp <= 85) return '#D0021B'; // Warm - Red
-    return '#9013FE'; // Hot - Purple
-  };
-
   return (
-    <View style={styles.container}>
-      <View style={styles.header}>
-        <Text style={styles.location}>{weather.location.name}</Text>
-        <Text style={styles.lastUpdated}>
-          Updated: {formatTime(weather.timestamp)}
-        </Text>
-      </View>
-
+    <AppCard>
       <View style={styles.mainWeather}>
         <View style={styles.temperatureSection}>
-          <Text style={[styles.temperature, { color: getTemperatureColor(weather.temperature) }]}>
+          <Text style={styles.temperature}>
             {Math.round(weather.temperature)}°
           </Text>
           <Text style={styles.feelsLike}>
@@ -62,13 +48,13 @@ export const CurrentWeatherCard: React.FC<CurrentWeatherCardProps> = ({ weather,
       <View style={styles.details}>
         <View style={styles.detailRow}>
           <View style={styles.detailItem}>
-            <FontAwesome5 name="tint" size={16} color="#4A90E2" />
+            <FontAwesome5 name="tint" size={16} color={colors.icon} />
             <Text style={styles.detailLabel}>Humidity</Text>
             <Text style={styles.detailValue}>{weather.humidity}%</Text>
           </View>
           
           <View style={styles.detailItem}>
-            <FontAwesome5 name="wind" size={16} color="#50C878" />
+            <FontAwesome5 name="wind" size={16} color={colors.icon} />
             <Text style={styles.detailLabel}>Wind</Text>
             <Text style={styles.detailValue}>{Math.round(weather.wind.speed)} mph</Text>
           </View>
@@ -76,13 +62,13 @@ export const CurrentWeatherCard: React.FC<CurrentWeatherCardProps> = ({ weather,
 
         <View style={styles.detailRow}>
           <View style={styles.detailItem}>
-            <FontAwesome5 name="thermometer-half" size={16} color="#FF6B35" />
+            <FontAwesome5 name="thermometer-half" size={16} color={colors.icon} />
             <Text style={styles.detailLabel}>Pressure</Text>
             <Text style={styles.detailValue}>{Math.round(weather.pressure)} mb</Text>
           </View>
           
           <View style={styles.detailItem}>
-            <FontAwesome5 name="eye" size={16} color="#9B59B6" />
+            <FontAwesome5 name="eye" size={16} color={colors.icon} />
             <Text style={styles.detailLabel}>Visibility</Text>
             <Text style={styles.detailValue}>{Math.round(weather.visibility / 1609)} mi</Text>
           </View>
@@ -90,53 +76,24 @@ export const CurrentWeatherCard: React.FC<CurrentWeatherCardProps> = ({ weather,
 
         <View style={styles.sunTimes}>
           <View style={styles.sunTimeItem}>
-            <FontAwesome5 name="sun" size={14} color="#F39C12" />
+            <FontAwesome5 name="sun" size={14} color={colors.icon} />
             <Text style={styles.sunTimeLabel}>Sunrise</Text>
             <Text style={styles.sunTimeValue}>{formatTime(weather.sunrise)}</Text>
           </View>
           
           <View style={styles.sunTimeItem}>
-            <FontAwesome5 name="moon" size={14} color="#2C3E50" />
+            <FontAwesome5 name="moon" size={14} color={colors.icon} />
             <Text style={styles.sunTimeLabel}>Sunset</Text>
             <Text style={styles.sunTimeValue}>{formatTime(weather.sunset)}</Text>
           </View>
         </View>
       </View>
-    </View>
+    </AppCard>
   );
 };
 
 function getStyles(colors: ThemeColors) {
   return StyleSheet.create({
-    container: {
-      backgroundColor: colors.card,
-      borderRadius: 12,
-      padding: 20,
-      margin: 16,
-      shadowColor: colors.shadowColor,
-      shadowOffset: {
-        width: 0,
-        height: 2,
-      },
-      shadowOpacity: 0.1,
-      shadowRadius: 3.84,
-      elevation: 5,
-    },
-    header: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      marginBottom: 20,
-    },
-    location: {
-      fontSize: 18,
-      fontWeight: 'bold',
-      color: colors.text,
-    },
-    lastUpdated: {
-      fontSize: 12,
-      color: colors.textSecondary,
-    },
     mainWeather: {
       flexDirection: 'row',
       justifyContent: 'space-between',
@@ -150,6 +107,7 @@ function getStyles(colors: ThemeColors) {
       fontSize: 60,
       fontWeight: 'bold',
       lineHeight: 70,
+      color: colors.text,
     },
     feelsLike: {
       fontSize: 14,

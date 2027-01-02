@@ -3,14 +3,19 @@ import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { FontAwesome5 } from '@expo/vector-icons';
 import { GardeningConditions } from '../../types/weather';
 import { useTheme, ThemeColors } from '@/lib/theme';
+import { minTouchTarget, radius, spacing } from '@/lib/tokens';
+import { AppCard } from '@/components/ui/AppCard';
 
 interface GardeningConditionsCardProps {
   conditions: GardeningConditions;
+  /** 'summary' shows suitability and warnings; 'tips' shows recommendations and best times */
+  section: 'summary' | 'tips';
   onRecommendationPress?: (recommendation: string) => void;
 }
 
 export const GardeningConditionsCard: React.FC<GardeningConditionsCardProps> = ({ 
   conditions, 
+  section,
   onRecommendationPress 
 }) => {
   const { colors } = useTheme();
@@ -18,12 +23,12 @@ export const GardeningConditionsCard: React.FC<GardeningConditionsCardProps> = (
 
   const getSuitabilityColor = (suitability: string): string => {
     switch (suitability) {
-      case 'excellent': return '#27AE60';
-      case 'good': return '#2ECC71';
-      case 'fair': return '#F39C12';
-      case 'poor': return '#E74C3C';
-      case 'unsuitable': return '#C0392B';
-      default: return '#95A5A6';
+      case 'excellent':
+      case 'good': return colors.success;
+      case 'fair': return colors.warning;
+      case 'poor':
+      case 'unsuitable': return colors.error;
+      default: return colors.textSecondary;
     }
   };
 
@@ -40,19 +45,18 @@ export const GardeningConditionsCard: React.FC<GardeningConditionsCardProps> = (
 
   const getConditionColor = (condition: string): string => {
     switch (condition) {
-      case 'ideal': return '#27AE60';
-      case 'good': return '#2ECC71';
-      case 'needed': return '#3498DB';
-      case 'optional': return '#95A5A6';
-      case 'challenging': return '#F39C12';
-      case 'protect': return '#E67E22';
-      case 'avoid': return '#E74C3C';
-      case 'delay': return '#E74C3C';
-      case 'workable': return '#27AE60';
-      case 'soggy': return '#3498DB';
-      case 'frozen': return '#9B59B6';
-      case 'dry': return '#F39C12';
-      default: return '#95A5A6';
+      case 'ideal':
+      case 'good':
+      case 'workable': return colors.success;
+      case 'needed':
+      case 'challenging':
+      case 'protect':
+      case 'soggy':
+      case 'dry': return colors.warning;
+      case 'avoid':
+      case 'delay':
+      case 'frozen': return colors.error;
+      default: return colors.textSecondary;
     }
   };
 
@@ -103,8 +107,58 @@ export const GardeningConditionsCard: React.FC<GardeningConditionsCardProps> = (
     return condition.charAt(0).toUpperCase() + condition.slice(1);
   };
 
+  const hasRecommendations = conditions.recommendations.length > 0;
+  const hasBestTimes = Object.keys(conditions.bestTimes).length > 0;
+
+  if (section === 'tips') {
+    if (!hasRecommendations && !hasBestTimes) return null;
+
+    return (
+      <AppCard>
+        {hasRecommendations && (
+          <View style={styles.recommendationsSection}>
+            <View style={styles.sectionHeader}>
+              <FontAwesome5 name="lightbulb" size={16} color={colors.warning} />
+              <Text style={styles.sectionTitle} accessibilityRole="header">Recommendations</Text>
+            </View>
+            {conditions.recommendations.map((recommendation, index) => (
+              <TouchableOpacity 
+                key={index} 
+                style={styles.recommendationItem}
+                onPress={() => onRecommendationPress?.(recommendation)}
+                accessibilityRole="button"
+                accessibilityLabel={`Garden tip: ${recommendation}`}
+              >
+                <Text style={styles.bodyText}>
+                  • {recommendation}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        )}
+
+        {hasBestTimes && (
+          <View style={styles.bestTimesSection}>
+            <View style={styles.sectionHeader}>
+              <FontAwesome5 name="clock" size={16} color={colors.icon} />
+              <Text style={styles.sectionTitle} accessibilityRole="header">Best Times</Text>
+            </View>
+            {Object.entries(conditions.bestTimes).map(([activity, time]) => (
+              <View key={activity} style={styles.bestTimeItem}>
+                <Text style={styles.bestTimeActivity}>
+                  {formatConditionText(activity)}:
+                </Text>
+                <Text style={styles.bodyText}>{time}</Text>
+              </View>
+            ))}
+          </View>
+        )}
+      </AppCard>
+    );
+  }
+
   return (
-    <View style={styles.container}>
+    <AppCard>
       <View style={styles.header}>
         <View style={styles.suitabilityContainer}>
           <FontAwesome5 
@@ -115,10 +169,7 @@ export const GardeningConditionsCard: React.FC<GardeningConditionsCardProps> = (
           />
           <View>
             <Text style={styles.suitabilityLabel}>Garden Conditions</Text>
-            <Text style={[
-              styles.suitabilityValue, 
-              { color: getSuitabilityColor(conditions.suitability) }
-            ]}>
+            <Text style={styles.suitabilityValue}>
               {formatConditionText(conditions.suitability)}
             </Text>
           </View>
@@ -133,10 +184,7 @@ export const GardeningConditionsCard: React.FC<GardeningConditionsCardProps> = (
             color={getConditionColor(conditions.conditions.planting)}
           />
           <Text style={styles.conditionLabel}>Planting</Text>
-          <Text style={[
-            styles.conditionValue,
-            { color: getConditionColor(conditions.conditions.planting) }
-          ]}>
+          <Text style={styles.conditionValue}>
             {formatConditionText(conditions.conditions.planting)}
           </Text>
         </View>
@@ -148,10 +196,7 @@ export const GardeningConditionsCard: React.FC<GardeningConditionsCardProps> = (
             color={getConditionColor(conditions.conditions.watering)}
           />
           <Text style={styles.conditionLabel}>Watering</Text>
-          <Text style={[
-            styles.conditionValue,
-            { color: getConditionColor(conditions.conditions.watering) }
-          ]}>
+          <Text style={styles.conditionValue}>
             {formatConditionText(conditions.conditions.watering)}
           </Text>
         </View>
@@ -163,10 +208,7 @@ export const GardeningConditionsCard: React.FC<GardeningConditionsCardProps> = (
             color={getConditionColor(conditions.conditions.harvesting)}
           />
           <Text style={styles.conditionLabel}>Harvesting</Text>
-          <Text style={[
-            styles.conditionValue,
-            { color: getConditionColor(conditions.conditions.harvesting) }
-          ]}>
+          <Text style={styles.conditionValue}>
             {formatConditionText(conditions.conditions.harvesting)}
           </Text>
         </View>
@@ -178,10 +220,7 @@ export const GardeningConditionsCard: React.FC<GardeningConditionsCardProps> = (
             color={getConditionColor(conditions.conditions.soil)}
           />
           <Text style={styles.conditionLabel}>Soil</Text>
-          <Text style={[
-            styles.conditionValue,
-            { color: getConditionColor(conditions.conditions.soil) }
-          ]}>
+          <Text style={styles.conditionValue}>
             {formatConditionText(conditions.conditions.soil)}
           </Text>
         </View>
@@ -190,73 +229,22 @@ export const GardeningConditionsCard: React.FC<GardeningConditionsCardProps> = (
       {conditions.warnings.length > 0 && (
         <View style={styles.warningsSection}>
           <View style={styles.sectionHeader}>
-            <FontAwesome5 name="exclamation-triangle" size={16} color="#E74C3C" />
-            <Text style={styles.sectionTitle}>Warnings</Text>
+            <FontAwesome5 name="exclamation-triangle" size={16} color={colors.error} />
+            <Text style={styles.sectionTitle} accessibilityRole="header">Warnings</Text>
           </View>
           {conditions.warnings.map((warning, index) => (
-            <Text key={index} style={styles.warningText}>
+            <Text key={index} style={styles.bodyText}>
               • {warning}
             </Text>
           ))}
         </View>
       )}
-
-      {conditions.recommendations.length > 0 && (
-        <View style={styles.recommendationsSection}>
-          <View style={styles.sectionHeader}>
-            <FontAwesome5 name="lightbulb" size={16} color="#F39C12" />
-            <Text style={styles.sectionTitle}>Recommendations</Text>
-          </View>
-          {conditions.recommendations.map((recommendation, index) => (
-            <TouchableOpacity 
-              key={index} 
-              style={styles.recommendationItem}
-              onPress={() => onRecommendationPress?.(recommendation)}
-            >
-              <Text style={styles.recommendationText}>
-                • {recommendation}
-              </Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-      )}
-
-      {Object.keys(conditions.bestTimes).length > 0 && (
-        <View style={styles.bestTimesSection}>
-          <View style={styles.sectionHeader}>
-            <FontAwesome5 name="clock" size={16} color="#3498DB" />
-            <Text style={styles.sectionTitle}>Best Times</Text>
-          </View>
-          {Object.entries(conditions.bestTimes).map(([activity, time]) => (
-            <View key={activity} style={styles.bestTimeItem}>
-              <Text style={styles.bestTimeActivity}>
-                {formatConditionText(activity)}:
-              </Text>
-              <Text style={styles.bestTimeText}>{time}</Text>
-            </View>
-          ))}
-        </View>
-      )}
-    </View>
+    </AppCard>
   );
 };
 
 function getStyles(colors: ThemeColors) {
   return StyleSheet.create({
-    container: {
-      backgroundColor: colors.card,
-      borderRadius: 12,
-      padding: 20,
-      margin: 16,
-      shadowColor: colors.shadowColor,
-      shadowOffset: {
-        width: 0,
-        height: 2,
-      },
-      shadowOpacity: 0.1,
-      shadowRadius: 3.84,
-      elevation: 5,
-    },
     header: {
       marginBottom: 20,
     },
@@ -275,6 +263,7 @@ function getStyles(colors: ThemeColors) {
     suitabilityValue: {
       fontSize: 20,
       fontWeight: 'bold',
+      color: colors.text,
       textTransform: 'capitalize',
     },
     conditionsGrid: {
@@ -300,30 +289,30 @@ function getStyles(colors: ThemeColors) {
     conditionValue: {
       fontSize: 14,
       fontWeight: '600',
+      color: colors.text,
       textTransform: 'capitalize',
     },
     warningsSection: {
-      marginBottom: 16,
       padding: 12,
-      backgroundColor: '#FDF2F2',
-      borderRadius: 8,
+      backgroundColor: colors.error + '15',
+      borderRadius: radius.md,
       borderLeftWidth: 3,
-      borderLeftColor: '#E74C3C',
+      borderLeftColor: colors.error,
     },
     recommendationsSection: {
-      marginBottom: 16,
       padding: 12,
-      backgroundColor: '#FFFBF0',
-      borderRadius: 8,
+      backgroundColor: colors.surface,
+      borderRadius: radius.md,
       borderLeftWidth: 3,
-      borderLeftColor: '#F39C12',
+      borderLeftColor: colors.warning,
     },
     bestTimesSection: {
+      marginTop: spacing.sm,
       padding: 12,
-      backgroundColor: '#F0F8FF',
-      borderRadius: 8,
+      backgroundColor: colors.surface,
+      borderRadius: radius.md,
       borderLeftWidth: 3,
-      borderLeftColor: '#3498DB',
+      borderLeftColor: colors.primary,
     },
     sectionHeader: {
       flexDirection: 'row',
@@ -336,19 +325,14 @@ function getStyles(colors: ThemeColors) {
       color: colors.text,
       marginLeft: 8,
     },
-    warningText: {
+    bodyText: {
       fontSize: 14,
-      color: colors.error,
+      color: colors.text,
       lineHeight: 20,
-      marginBottom: 4,
     },
     recommendationItem: {
-      marginBottom: 4,
-    },
-    recommendationText: {
-      fontSize: 14,
-      color: colors.warning,
-      lineHeight: 20,
+      minHeight: minTouchTarget,
+      justifyContent: 'center',
     },
     bestTimeItem: {
       marginBottom: 8,
@@ -358,12 +342,6 @@ function getStyles(colors: ThemeColors) {
       fontWeight: '600',
       color: colors.text,
       textTransform: 'capitalize',
-    },
-    bestTimeText: {
-      fontSize: 14,
-      color: '#2980B9',
-      marginTop: 2,
-      lineHeight: 18,
     },
   });
 }

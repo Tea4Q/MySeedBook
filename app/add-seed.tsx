@@ -1116,10 +1116,10 @@ export default function AddOrEditSeedScreen() {
   };
 
   // --- Supplier Select Handler ---
-  const handleSupplierSelect = (supplier: Supplier) => {
+  const handleSupplierSelect = (supplier: Supplier | null) => {
     setSeedPackage((prev) => ({
       ...prev,
-      supplier_id: supplier.id,
+      supplier_id: supplier?.id ?? '',
     }));
     setSelectedSupplier(supplier);
   };

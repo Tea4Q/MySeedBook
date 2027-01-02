@@ -373,8 +373,9 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   embeddedContainer: {
-    backgroundColor: 'transparent', // No background when embedded
-    minHeight: 400, // Ensure minimum height
+    backgroundColor: 'transparent',
+    flex: 1,
+    minHeight: 0,
   },
   content: {
     flex: 1,

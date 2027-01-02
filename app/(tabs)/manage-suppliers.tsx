@@ -25,11 +25,20 @@ import PremiumModal from '@/components/PremiumModal';
 import { useGlobalSubscription } from '@/lib/globalSubscriptionManager';
 import { FREE_LIMITS } from '@/utils/premiumManager';
 import { useGuestLimits } from '@/hooks/useGuestLimits';
+import { AppCard } from '@/components/ui/AppCard';
+import { minTouchTarget, radius, screenMaxWidth, spacing } from '@/lib/tokens';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 export default function ManageSuppliersScreen() {
   const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
   const { isGuest } = useAuth();
-  const { isPremium } = useGlobalSubscription();
+  const {
+    isPremium,
+    isLoading: isSubscriptionLoading,
+    subscriptionVerificationError,
+    refresh: refreshSubscription,
+  } = useGlobalSubscription();
   const { checkAndPromptForLimit } = useGuestLimits();
   const [suppliers, setSuppliers] = React.useState<Supplier[]>([]);
   const [searchQuery, setSearchQuery] = React.useState('');
@@ -41,25 +50,74 @@ export default function ManageSuppliersScreen() {
   }>({ visible: false, supplier: null });
   const [showAddSupplierModal, setShowAddSupplierModal] = React.useState(false);
   const [showUpgradeModal, setShowUpgradeModal] = React.useState(false);
+  const [addSupplierError, setAddSupplierError] = React.useState<'checking' | 'verification' | 'count' | null>(null);
+  const [checkingSupplier, setCheckingSupplier] = React.useState(false);
+  const [refreshingAccess, setRefreshingAccess] = React.useState(false);
+  const subscriptionRef = React.useRef({ isPremium, isSubscriptionLoading, subscriptionVerificationError });
+  subscriptionRef.current = { isPremium, isSubscriptionLoading, subscriptionVerificationError };
+
+  React.useEffect(() => {
+    if (!isSubscriptionLoading) {
+      setAddSupplierError(previous => {
+        if (previous === 'checking') return subscriptionVerificationError ? 'verification' : null;
+        if (previous === 'verification' && !subscriptionVerificationError) return null;
+        return previous;
+      });
+    }
+  }, [isSubscriptionLoading, subscriptionVerificationError]);
+
+  const retrySubscriptionAccess = async () => {
+    setRefreshingAccess(true);
+    try {
+      await refreshSubscription();
+    } catch (error) {
+      console.error('Unable to refresh subscription access:', error);
+      setAddSupplierError('verification');
+    } finally {
+      setRefreshingAccess(false);
+    }
+  };
 
   const handleAddSupplierPress = async () => {
-    // Guest limit check (1 supplier)
-    if (isGuest) {
-      const canProceed = await checkAndPromptForLimit('supplier');
-      if (!canProceed) return;
-    }
-    // Free authenticated users are limited to FREE_LIMITS.suppliers
-    if (!isGuest && !isPremium) {
-      const { count } = await supabase
-        .from('suppliers')
-        .select('*', { count: 'exact', head: true })
-        .is('deleted_at', null);
-      if ((count ?? 0) >= FREE_LIMITS.suppliers) {
-        setShowUpgradeModal(true);
-        return;
+    setAddSupplierError(null);
+    setCheckingSupplier(true);
+    try {
+      if (isGuest) {
+        const canProceed = await checkAndPromptForLimit('supplier');
+        if (!canProceed) return;
       }
+      const webAccessUncertain = Platform.OS === 'web' && (isSubscriptionLoading || subscriptionVerificationError);
+      if (!isGuest && (!isPremium || webAccessUncertain)) {
+        const { count, error: countError } = await supabase
+          .from('suppliers')
+          .select('*', { count: 'exact', head: true })
+          .is('deleted_at', null);
+        if (countError || typeof count !== 'number') {
+          console.error('Unable to check supplier limit:', countError);
+          setAddSupplierError('count');
+          return;
+        }
+        if (count >= FREE_LIMITS.suppliers) {
+          const currentAccess = subscriptionRef.current;
+          const currentWebAccessUncertain = Platform.OS === 'web' &&
+            (currentAccess.isSubscriptionLoading || currentAccess.subscriptionVerificationError);
+          if (currentWebAccessUncertain) {
+            setAddSupplierError(currentAccess.isSubscriptionLoading ? 'checking' : 'verification');
+            return;
+          }
+          if (!currentAccess.isPremium) {
+            setShowUpgradeModal(true);
+            return;
+          }
+        }
+      }
+      setShowAddSupplierModal(true);
+    } catch (error) {
+      console.error('Unable to check supplier access:', error);
+      setAddSupplierError('count');
+    } finally {
+      setCheckingSupplier(false);
     }
-    setShowAddSupplierModal(true);
   };
 
   console.log('🔍 ManageSuppliersScreen rendered - isGuest:', isGuest);
@@ -279,10 +337,14 @@ export default function ManageSuppliersScreen() {
       
       {/* Floating Add Button */}
       <Pressable
-        style={[styles.floatingAddButton, { backgroundColor: colors.primary }]}
+        style={[styles.floatingAddButton, { backgroundColor: colors.primary, bottom: 24 + insets.bottom }]}
         onPress={handleAddSupplierPress}
+        disabled={checkingSupplier}
+        accessibilityRole="button"
+        accessibilityLabel="Add supplier"
+        accessibilityState={{ disabled: checkingSupplier, busy: checkingSupplier }}
       >
-        <PlusCircle size={28} color={colors.warning} />
+        <PlusCircle size={28} color={colors.primaryText} />
       </Pressable>
 
       <View
@@ -301,8 +363,30 @@ export default function ManageSuppliersScreen() {
           onChangeText={setSearchQuery}
           placeholder="Search suppliers..."
           placeholderTextColor={colors.textSecondary}
+          accessibilityLabel="Search suppliers"
         />
       </View>
+
+      {addSupplierError && (
+        <View style={[styles.accessNotice, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+          <Text accessibilityRole="alert" style={[styles.accessNoticeText, { color: colors.text }]}>
+            {addSupplierError === 'checking' ? 'Checking subscription access. Please try again shortly.'
+              : addSupplierError === 'verification' ? 'Unable to verify subscription access. Retry or sign in again.'
+              : 'Unable to check your supplier limit. Check your connection and try again.'}
+          </Text>
+          {addSupplierError === 'verification' && (
+            <Pressable
+              onPress={() => void retrySubscriptionAccess()}
+              disabled={refreshingAccess}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: refreshingAccess, busy: refreshingAccess }}
+              style={[styles.accessRetry, { borderColor: colors.primary }]}
+            >
+              <Text style={{ color: colors.primary }}>{refreshingAccess ? 'Checking...' : 'Retry access'}</Text>
+            </Pressable>
+          )}
+        </View>
+      )}
 
       {error && (
         <View
@@ -325,32 +409,59 @@ export default function ManageSuppliersScreen() {
 
       <KeyboardAwareScrollView 
         style={styles.content}
+        contentContainerStyle={[styles.contentContainer, { paddingBottom: 112 + insets.bottom }]}
         enableOnAndroid={true}
         extraScrollHeight={20}
         keyboardShouldPersistTaps="handled"
       >
+        {filteredSuppliers.length === 0 && (
+          <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
+            {searchQuery ? 'No suppliers match your search.' : 'No suppliers yet. Add one to get started.'}
+          </Text>
+        )}
         {filteredSuppliers.map((supplier) => (
-          <View
-            key={supplier.id}
-            style={[
-              styles.supplierCard,
-              { backgroundColor: colors.card, borderColor: colors.border },
-            ]}
-          >
+          <AppCard key={supplier.id}>
             <View style={styles.supplierHeader}>
               <View style={styles.supplierInfo}>
                 <Text style={[styles.supplierName, { color: colors.text }]}>
                   {supplier.supplier_name}
                 </Text>
-                {supplier.webaddress && supplier.webaddress.trim() && (
+                {supplier.webaddress?.trim() ? (
                   <Text
                     style={[styles.webaddress, { color: colors.textSecondary }]}
                   >
                     {supplier.webaddress}
                   </Text>
-                )}
+                ) : null}
               </View>
-              <View style={styles.statusContainer}>
+            </View>
+
+            <View style={styles.supplierDetails}>
+              {supplier.email ? (
+                <Text style={[styles.detailText, { color: colors.textSecondary }]}>
+                  Email: {supplier.email}
+                </Text>
+              ) : null}
+              {supplier.phone ? (
+                <Text style={[styles.detailText, { color: colors.textSecondary }]}>
+                  Phone: {supplier.phone}
+                </Text>
+              ) : null}
+              {supplier.address ? (
+                <Text style={[styles.detailText, { color: colors.textSecondary }]}>
+                  Address: {supplier.address}
+                </Text>
+              ) : null}
+            </View>
+
+            {supplier.notes ? (
+              <View style={[styles.notesContainer, { backgroundColor: colors.surface }]}>
+                <Text style={[styles.notesLabel, { color: colors.text }]}>Notes</Text>
+                <Text style={[styles.notesText, { color: colors.textSecondary }]}>{supplier.notes}</Text>
+              </View>
+            ) : null}
+
+            <View style={[styles.actionRow, { borderTopColor: colors.border }]}>
                 <Pressable
                   style={[
                     styles.statusBadge,
@@ -365,6 +476,8 @@ export default function ManageSuppliersScreen() {
                         ],
                   ]}
                   onPress={() => toggleSupplierStatus(supplier)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${supplier.is_active ? 'Deactivate' : 'Activate'} ${supplier.supplier_name}`}
                 >
                   <Text
                     style={[
@@ -380,85 +493,30 @@ export default function ManageSuppliersScreen() {
                   </Text>
                 </Pressable>
                 <Pressable
-                  style={[
-                    styles.editButton,
-                    {
-                      backgroundColor: colors.surface,
-                      marginLeft: 8,
-                    },
-                  ]}
+                  style={[styles.actionButton, { backgroundColor: colors.surface }]}
                   onPress={() =>
                     router.push({
                       pathname: '/edit-supplier/[id]',
                       params: { id: supplier.id },
                     })
                   }
+                  accessibilityRole="button"
+                  accessibilityLabel={`Edit ${supplier.supplier_name}`}
                 >
-                  <Pencil size={20} color={colors.primary} />
+                  <Pencil size={18} color={colors.primary} />
+                  <Text style={[styles.actionText, { color: colors.primary }]}>Edit</Text>
                 </Pressable>
                 <Pressable
-                  style={[
-                    styles.deleteButton,
-                    {
-                      backgroundColor: hexToRgba(colors.error, 0.1),
-                      marginLeft: 8,
-                    },
-                  ]}
+                  style={[styles.actionButton, { backgroundColor: hexToRgba(colors.error, 0.1) }]}
                   onPress={() => deleteSupplier(supplier)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Delete ${supplier.supplier_name}`}
                 >
-                  <Trash2 size={20} color={colors.error} />
+                  <Trash2 size={18} color={colors.error} />
+                  <Text style={[styles.actionText, { color: colors.error }]}>Delete</Text>
                 </Pressable>
-              </View>
             </View>
-
-            <View style={styles.supplierDetails}>
-              {supplier.email && (
-                <Text
-                  style={[
-                    styles.detailText,
-                    { color: colors.textSecondary, marginBottom: 8 },
-                  ]}
-                >
-                  Email: {supplier.email}
-                </Text>
-              )}
-              {supplier.phone && (
-                <Text
-                  style={[
-                    styles.detailText,
-                    { color: colors.textSecondary, marginBottom: 8 },
-                  ]}
-                >
-                  Phone: {supplier.phone}
-                </Text>
-              )}
-              {supplier.address && (
-                <Text
-                  style={[styles.detailText, { color: colors.textSecondary }]}
-                >
-                  Address: {supplier.address}
-                </Text>
-              )}
-            </View>
-
-            {supplier.notes && (
-              <View
-                style={[
-                  styles.notesContainer,
-                  { backgroundColor: colors.surface },
-                ]}
-              >
-                <Text style={[styles.notesLabel, { color: colors.text }]}>
-                  Notes:
-                </Text>
-                <Text
-                  style={[styles.notesText, { color: colors.textSecondary }]}
-                >
-                  {supplier.notes}
-                </Text>
-              </View>
-            )}
-          </View>
+          </AppCard>
         ))}
       </KeyboardAwareScrollView>
 
@@ -520,6 +578,8 @@ export default function ManageSuppliersScreen() {
                   deleteConfirmation.supplier &&
                   performDelete(deleteConfirmation.supplier)
                 }
+                accessibilityRole="button"
+                accessibilityLabel="Confirm delete supplier"
               >
                 <Text style={[styles.modalButtonText, { color: '#FFFFFF' }]}>
                   Delete
@@ -559,6 +619,7 @@ export default function ManageSuppliersScreen() {
 
       <PremiumModal
         visible={showUpgradeModal}
+        feature="Supplier limit"
         onClose={() => setShowUpgradeModal(false)}
       />
     </View>
@@ -571,7 +632,6 @@ const styles = StyleSheet.create({
   },
   floatingAddButton: {
     position: 'absolute',
-    bottom: 24,
     right: 24,
     zIndex: 1000,
     padding: 16,
@@ -649,24 +709,44 @@ const styles = StyleSheet.create({
   },
   content: {
     flex: 1,
-    padding: 16,
   },
-  supplierCard: {
-    borderRadius: 16,
-    padding: 16,
-    marginBottom: 16,
+  contentContainer: {
+    width: '100%',
+    maxWidth: screenMaxWidth,
+    alignSelf: 'center',
+    paddingHorizontal: spacing.md,
+  },
+  emptyText: {
+    textAlign: 'center',
+    paddingVertical: spacing.xl,
+    fontSize: 14,
+  },
+  accessNotice: {
+    marginHorizontal: spacing.md,
+    marginBottom: spacing.md,
+    padding: spacing.sm,
     borderWidth: 1,
+    borderRadius: radius.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  accessNoticeText: {
+    flex: 1,
+    fontSize: 13,
+  },
+  accessRetry: {
+    minHeight: minTouchTarget,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.sm,
+    borderWidth: 1,
+    borderRadius: radius.sm,
   },
   supplierHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    marginBottom: 12,
-    flexWrap: 'wrap',
+    marginBottom: spacing.sm,
   },
   supplierInfo: {
-    flex: 1,
-    marginRight: 8,
+    minWidth: 0,
   },
   supplierName: {
     fontSize: 18,
@@ -676,19 +756,19 @@ const styles = StyleSheet.create({
     fontSize: 14,
     marginTop: 4,
   },
-  contactPerson: {
-    fontSize: 14,
-    marginTop: 4,
-  },
-  statusContainer: {
+  actionRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    flexShrink: 0,
-    // gap: 8, // Removed gap property - not supported in React Native Web
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+    borderTopWidth: 1,
+    marginTop: spacing.md,
+    paddingTop: spacing.sm,
   },
   statusBadge: {
     paddingHorizontal: 12,
-    paddingVertical: 6,
+    minHeight: minTouchTarget,
+    justifyContent: 'center',
     borderRadius: 20,
   },
   activeBadge: {},
@@ -697,16 +777,20 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
   },
-  editButton: {
-    padding: 8,
-    borderRadius: 8,
+  actionButton: {
+    minHeight: minTouchTarget,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    paddingHorizontal: spacing.sm,
+    borderRadius: radius.sm,
   },
-  deleteButton: {
-    padding: 8,
-    borderRadius: 8,
+  actionText: {
+    fontSize: 14,
+    fontWeight: '600',
   },
   supplierDetails: {
-    // gap: 8, // Removed gap property - not supported in React Native Web
+    gap: spacing.xs,
   },
   detailText: {
     fontSize: 14,
